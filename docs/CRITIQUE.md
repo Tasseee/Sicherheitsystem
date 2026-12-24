@@ -85,3 +85,14 @@ Diese Kritik bewertet die integrierte Zielstruktur. Konkrete Codebefunde stehen 
 ## Fazit
 
 Die Core-Module und Tests sind integriert. Für zuverlässigen Dauerbetrieb fehlen insbesondere kontinuierliches Log-Tailing, ein Orchestrator für wiederholbare Detector-Läufe, ein klarer SQLite-Writer-Modus und Dashboard-Authentifizierung.
+
+
+## Phase-B-Auflösung der Parser-Edge-Cases
+
+- **NUL im User-Feld:** Wird nicht mehr als gültiger Login-Benutzer klassifiziert.
+- **Zero-Width-/Unicode-Formatzeichen in Identitäten:** Werden zurückgewiesen; normale Unicode-Buchstaben bleiben grundsätzlich erlaubt.
+- **Ungültiger RFC3164-Zeitstempel:** Liefert ein unknown-Event statt eines Parser-Abbruchs.
+- **Überlange Zeile:** Wird am Normalizer-Eingang auf maximal 65.536 Zeichen begrenzt; abgeschnittener Rohtext trägt den Marker ...[truncated].
+- **Eingebetteter Zeilenumbruch:** Wird als einzelnes unbekanntes Event behandelt, nicht in mehrere Events zerlegt.
+
+Weiterhin offen bleiben das kontinuierliche Tailen samt Rotation/Offsets, Scheduler und Deduplizierung der Detector-Läufe, ein Single-Writer-/Queue-Modell für SQLite sowie Dashboard-Authentifizierung vor Remote-Betrieb.

@@ -39,3 +39,16 @@
 **Entscheidung:** Token und Chat-ID kommen ausschließlich aus Umgebungsvariablen oder expliziten Funktionsargumenten. Fehlen sie, wird False zurückgegeben und keine Verbindung aufgebaut.
 
 **Folgen:** Der restliche Kern kann ohne Telegram getestet werden. Zustellpersistenz, Retry-Queue und garantierte Zustellung sind noch nicht Teil des aktuellen Umfangs.
+
+
+## ADR-005: Defensive Parser-Eingangsgrenzen
+
+**Status:** Angenommen
+
+**Kontext:** Logzeilen sind externe, potenziell fehlerhafte Eingaben. Ungültige Zeitstempel durften den Parser abbrechen; Steuerzeichen in Identitätsfeldern, ungültige IP-/Port-Werte und unbegrenzte Zeilenlängen waren nicht ausreichend behandelt.
+
+**Entscheidung:** Der Normalizer akzeptiert nur String-Eingaben, begrenzt die Zeilenlänge auf 65.536 Unicode-Zeichen, markiert abgeschnittene Rohdaten, ordnet ungültige RFC3164-Zeitwerte als unknown ein und validiert SSH-IP/Port sowie Benutzer-/Host-Identifikatoren vor der Action-Zuweisung.
+
+**Konsequenzen:** Fehlerhafte Daten brechen den Batch nicht wegen Kalenderfehlern ab und werden nicht als authentifizierte Login-Aktion klassifiziert. Überlange Rohdaten sind bewusst nicht vollständig rekonstruierbar; die Kürzung wird markiert. Die Annahme UTC und die Jahresheuristik bleiben eine bekannte RFC3164-Einschränkung.
+
+**Alternativen:** Eingabe komplett verwerfen (würde Zählbarkeit/Forensik erschweren), Parser-Ausnahmen an den Aufrufer geben (kann Batches abbrechen) oder einen separaten Parsing-Status ins Event-Schema aufnehmen (würde den Contract erweitern).

@@ -25,3 +25,16 @@ Diese Szenarien sind defensive Testdaten für Parser und Erkennungsregeln.
 - Parser-Tests prüfen Actions und optionale Felder.
 - Detector-Tests prüfen Schwellen, Zeitfenster und Gruppierung.
 - Vor Dauerbetrieb sind Regressionstests für Steuerzeichen und Größenlimits erforderlich.
+
+
+## Auswertung nach Phase-B-Normalizer-Fix
+
+| # | Ergebnis nach Fix | Regressionstest |
+|---:|---|---|
+| 11 | Leerer Username wird durch das vollständige Nachrichtenformat nicht als Login klassifiziert. | Vorhandener test_parse_invalid_user prüft den Invalid-User-Pfad; zusätzliche Leerstring-Absicherung bleibt sinnvoll. |
+| 12 | Unicode-Buchstaben bleiben möglich; Zero-Width-/Formatzeichen in User-Identitäten ergeben unknown. | test_zero_width_username_is_not_classified_as_login |
+| 13 | Ungültiger Monat, unmöglicher Tag und ungültige Uhrzeit ergeben unknown, ohne Parser-Abbruch. | test_invalid_timestamp_is_unknown_not_exception |
+| 14 | Steuerzeichen in User-Identitäten und eingebettete Zeilenumbrüche ergeben kein klassifiziertes Login; die Zeile wird nicht aufgesplittet. | test_control_character_username_is_not_classified_as_login, test_embedded_newline_is_not_split_into_extra_event |
+| 15 | Überlange Zeilen ergeben unknown; gespeicherter Rohtext ist auf 65.536 Zeichen begrenzt und markiert. | test_oversized_line_is_bounded_and_marked |
+
+Hinweis: Ein unknown-Event erhält weiterhin einen ingestion-nahen UTC-Zeitstempel, wenn die Logzeit nicht parsebar ist. Für revisionssichere Zeitquellen müssen Quelljahr/-zeitzone später explizit konfigurierbar werden.

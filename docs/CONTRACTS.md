@@ -93,3 +93,14 @@ Severity erlaubt exakt low, medium, high und critical.
 - Unbekannte oder nicht parsebare Logzeilen werden als action="unknown" repräsentiert.
 - Storage bindet SQL-Werte parametrisiert und validiert Action, Severity und Zeitstempel vor dem Speichern.
 - send_finding liefert False, wenn Credentials fehlen oder die Zustellung fehlschlägt. Secrets werden nicht in Logs ausgegeben.
+
+
+## Parser-Eingangsgrenzen (ADR-005)
+
+- parse_line akzeptiert ausschließlich Strings; parse_lines weist nicht-string Eingaben mit TypeError zurück.
+- Einzelne Logzeilen werden auf 65.536 Unicode-Zeichen begrenzt. Überschreitungen ergeben action="unknown"; das Feld raw wird mit ...[truncated] auf dieselbe Grenze begrenzt.
+- Ungültige RFC3164-Kalender-/Uhrzeitwerte werden als unknown abgebildet und dürfen keinen Parser-Abbruch auslösen.
+- SSH-Quelladressen müssen gültige IPv4-/IPv6-Adressen sein; Ports müssen im Bereich 1–65535 liegen.
+- Hostnamen und Benutzernamen mit Unicode-Steuer-/Format-/Surrogatzeichen oder über der Feldlänge werden nicht als authentifizierte Identität klassifiziert.
+- Eingebettete Zeilenumbrüche erfüllen nicht das einzelne Syslog-Zeilenformat und werden als unknown behandelt.
+- RFC3164-Jahr und -Zeitzone bleiben heuristisch: Der aktuelle Parser nimmt UTC an und kann das Jahr nicht aus dem Log selbst beweisen.

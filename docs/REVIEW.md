@@ -142,3 +142,16 @@ Stand: integrierter Zielstand. Lokaler Testlauf: **31 passed**.
 ## Gesamturteil
 
 Die vorgegebene Zielstruktur ist implementiert und die automatisierte Testsuite ist grün. Vor Dauer- oder Remote-Betrieb bleiben insbesondere kontinuierliches Log-Tailing, Zeitquellen-/Jahreszuordnung, Detector-Idempotenz, SQLite-Writer-Strategie und Dashboard-Authentifizierung offen.
+
+
+## Phase-B-Nachprüfung – Normalizer-Eingangsgrenzen
+
+Die folgenden Punkte aus Critique/Test-Szenarien wurden nach dem ursprünglichen Review behoben:
+
+- **Zeitstempel:** Unbekannter Monat, unmögliches Kalenderdatum und ungültige Uhrzeit werden als unknown behandelt statt KeyError/ValueError nach außen zu werfen.
+- **IP/Port:** SSH-Login-Aktionen werden nur bei parsebarer IPv4-/IPv6-Adresse und Port 1–65535 vergeben.
+- **Identitätsfelder:** Unicode-Steuer-/Format-/Surrogatzeichen und überlange Benutzer-/Hostwerte führen zu unknown, nicht zu einer klassifizierten Login-Aktion.
+- **Zeilengröße:** Einzelzeilen sind auf 65.536 Unicode-Zeichen begrenzt; raw wird bei Überschreitung markiert gekürzt.
+- **Zeileninjektion:** Eine eingebettete zweite Zeile wird nicht als zweites Event aus einer einzelnen Parser-Eingabe interpretiert.
+
+Regressionsteststand nach dieser Änderung: **40 Tests bestanden** (31 vorherige Tests plus 9 neue Parser-Regressionstests). Der lokale Testlauf erfolgte in einem rekonstruierten Arbeitsverzeichnis aus dem zum Commit gehörenden GitHub-Dateistand; ein direktes git clone war in der Umgebung wegen DNS nicht verfügbar. Das Dashboard wurde nicht interaktiv gestartet.

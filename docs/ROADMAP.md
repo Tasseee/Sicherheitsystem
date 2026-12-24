@@ -24,3 +24,10 @@
 - Der Collector liest derzeit die letzten N Zeilen; kontinuierliches Tailen, Offset-Persistenz und Rotationserkennung fehlen.
 - Der Detector wird als Funktion auf bereitgestellten Events ausgeführt; ein kontinuierlicher Scheduler/Event-Worker ist noch nicht enthalten.
 - Das Dashboard initialisiert die DB und zeigt Daten an; Authentifizierung und Remote-Betrieb sind nicht umgesetzt.
+
+
+## Update nach Phase-B-Normalizer-Fix
+
+- **Phase A:** abgeschlossen; Integrationsstand und Paketstruktur geprüft.
+- **Phase B:** teilweise abgeschlossen – Parser-Abbrüche, SSH-Origin-Validierung, Identitäts-Steuerzeichen und Zeilengrößenbegrenzung sind implementiert und regressionsgetestet.
+- **Nächster Schritt:** Detector-Findings/Deduplizierung und Collector-Streaming bleiben getrennte Arbeitspakete; erst nach eigenem Test-first-Schritt beginnen.
