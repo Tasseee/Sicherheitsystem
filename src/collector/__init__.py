@@ -1,0 +1,1 @@
+"""Eingangsadapter für Sicherheitslogs."""

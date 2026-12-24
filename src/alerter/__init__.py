@@ -1,0 +1,1 @@
+"""Benachrichtigungskanäle für erkannte Findings."""

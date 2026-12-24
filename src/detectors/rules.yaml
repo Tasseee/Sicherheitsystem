@@ -1,0 +1,31 @@
+rules:
+  - id: ssh_bruteforce
+    description: "Mehrere fehlgeschlagene SSH-Anmeldungen von derselben IP"
+    severity: high
+    match:
+      action: login_failed
+    group_by: src_ip
+    threshold: 5
+    window_seconds: 60
+
+  - id: root_login_external
+    description: "Erfolgreicher Root-Login von einer global erreichbaren IP"
+    severity: medium
+    match:
+      action: login_success
+      user: root
+    exclude:
+      src_ip:
+        - "127.0.0.1"
+        - "::1"
+    ip_scope: global
+    threshold: 1
+    window_seconds: 1
+
+  - id: single_failed_login
+    description: "Einzelner fehlgeschlagener Login (Baseline)"
+    severity: low
+    match:
+      action: login_failed
+    threshold: 1
+    window_seconds: 1

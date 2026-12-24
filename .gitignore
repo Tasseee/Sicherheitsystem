@@ -1,0 +1,19 @@
+# Lokale Daten und Konfiguration
+data/soc.db
+data/soc.db-shm
+data/soc.db-wal
+config/settings.yaml
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

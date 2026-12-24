@@ -1,0 +1,144 @@
+# Mini-SOC – Integrations- und Code-Review
+
+Stand: integrierter Zielstand. Lokaler Testlauf: **31 passed**.
+
+## Collector – src/collector/auth_log.py
+
+### 🚨 BLOCKER
+- Keine Blocker für read_last_lines im getesteten Umfang festgestellt.
+
+### ⚠️ WARNUNG
+- Die Funktion liest nur die letzten N Zeilen; kontinuierliches Tailen fehlt.
+- Datei-Rotation, Truncation und persistente Offsets sind nicht implementiert.
+- PermissionError wird nicht abgefangen.
+- Eine maximale Logzeilenlänge ist nicht festgelegt.
+
+### 💡 VORSCHLAG
+- Separaten Tail-Worker mit Offset und Rotationserkennung ergänzen.
+- Maximalgröße sowie Zähler für verworfene Zeilen definieren.
+
+### ✅ WAS GUT IST
+- deque(maxlen=n) begrenzt den Speicher.
+- n <= 0 liefert eine leere Liste.
+- UTF-8-Fehler brechen das Lesen nicht ab.
+- CRLF und LF werden entfernt.
+- Fehlende Dateien werden mit einer Pfadwarnung behandelt.
+
+## Normalizer – src/normalizer/
+
+### 🚨 BLOCKER
+- Keine Blocker im aktuellen Unit-Test-Umfang festgestellt.
+
+### ⚠️ WARNUNG
+- Das Jahr eines RFC3164-Zeitstempels wird heuristisch aus dem aktuellen Monat abgeleitet.
+- RFC3164 enthält keine Zeitzone; die Implementierung interpretiert die Werte als UTC.
+- Unparsebare Zeilen werden als unknown-Event mit Host unknown und aktueller Zeit repräsentiert.
+- IP und Port werden aus der Nachricht übernommen, aber nicht semantisch validiert.
+- Benutzernamen mit Leerzeichen werden nicht unterstützt.
+
+### 💡 VORSCHLAG
+- Quelljahr und Quellzeitzone als explizite Parserparameter anbieten.
+- Parsingfehler getrennt von fachlich unbekannten Actions erfassen.
+- IP und Port vor Event-Erzeugung validieren.
+
+### ✅ WAS GUT IST
+- Event und Finding sind zentral definiert.
+- Action- und Severity-Werte sind geschlossene String-Enums.
+- Event.validate prüft UUIDv4 und zeitzonenbewusste Zeitstempel.
+- Finding.validate prüft Severity und positive Event-Anzahl.
+- SSH-Nachrichten werden mit fullmatch statt ungeankerter Teilsuche geprüft.
+
+## Storage – src/storage/
+
+### 🚨 BLOCKER
+- Keine SQL-Injection-Stelle in den geprüften CRUD-Queries festgestellt; Werte werden parametrisiert gebunden.
+
+### ⚠️ WARNUNG
+- SQLite erlaubt nur einen aktiven Writer; Busy-Timeout ersetzt keine Retry-Queue.
+- init_db muss vor Storage-Zugriffen aufgerufen werden.
+- insert_event ergänzt fehlende ID und Zeitstempel, obwohl beide Felder im kanonischen Event Pflichtfelder sind.
+- Eine Aufbewahrungs-/Löschroutine fehlt.
+- Zeitstempel werden beim Speichern nach UTC normalisiert.
+
+### 💡 VORSCHLAG
+- Single-Writer-Betrieb oder Queue/Retry dokumentieren.
+- Aufbewahrungsfrist und Backup festlegen.
+- Indizes anhand realer Abfrageprofile ergänzen.
+
+### ✅ WAS GUT IST
+- SQL-Werte in INSERT- und LIMIT-Queries sind parametrisiert.
+- Verbindungen werden auch bei Fehlern geschlossen.
+- Busy-Timeout und WAL sind gesetzt.
+- Events und Findings werden vor dem Speichern validiert.
+- Abfragelimits sind nach oben begrenzt.
+
+## Detectors – src/detectors/
+
+### 🚨 BLOCKER
+- Keine Blocker für die drei Regeln und den vorhandenen Unit-Test-Umfang festgestellt.
+
+### ⚠️ WARNUNG
+- Die Engine verlangt exakt die drei aktuellen Regel-IDs.
+- Findings werden bei jedem evaluate-Aufruf erneut erzeugt; persistente Deduplizierung fehlt.
+- single_failed_login kann zusätzlich zu einem Brute-Force-Finding auslösen.
+- detected_at stammt von der aktuellen Systemuhr.
+- Ein Scheduler oder Event-Worker ist nicht vorhanden.
+
+### 💡 VORSCHLAG
+- Idempotenzschlüssel für Regel und Eventfenster definieren.
+- Überlappende Baseline- und Brute-Force-Findings fachlich priorisieren.
+
+### ✅ WAS GUT IST
+- YAML wird mit safe_load geladen und fachlich validiert.
+- Regel-IDs, Severity, Match-Felder und Zeitfenster werden geprüft.
+- Events ohne Gruppierungswert werden übersprungen.
+- Zeitstempel müssen einen Offset besitzen und werden zum Vergleich nach UTC überführt.
+- root_login_external verlangt eine global erreichbare IP.
+
+## Alerter – src/alerter/telegram.py
+
+### 🚨 BLOCKER
+- Keine Blocker in Formatierung und Credential-Leerfalltest festgestellt.
+
+### ⚠️ WARNUNG
+- Outbox und Retry-Queue fehlen.
+- False unterscheidet Auth-, Rate-Limit- und Netzwerkfehler nicht.
+- Zustellhistorie und Rate-Limit-Verwaltung fehlen.
+- Die Finding-Beschreibung wird an Telegram übermittelt; Datenminimierung liegt beim Detector.
+
+### 💡 VORSCHLAG
+- Zustellstatus persistent speichern und begrenzte Retries ergänzen.
+- Fehlgeschlagene Zustellungen separat überwachen.
+
+### ✅ WAS GUT IST
+- Token und Chat-ID kommen aus Umgebungsvariablen oder Argumenten.
+- Ohne Credentials wird keine Netzwerkverbindung aufgebaut.
+- Dynamische Textfelder werden HTML-escaped.
+- Der HTTP-Aufruf besitzt ein Timeout.
+- Fehlerlogs enthalten weder Token noch vollständige Request-URL.
+
+## Dashboard – dashboard/app.py
+
+### 🚨 BLOCKER
+- Keine Blocker im lokalen read-only Smoke-Umfang festgestellt; die Streamlit-Laufzeit wurde hier nicht separat gestartet.
+
+### ⚠️ WARNUNG
+- Authentifizierung und Rollenmodell sind nicht implementiert.
+- Remote-Betrieb ist vor Einführung von Zugriffsschutz nicht freigegeben.
+- Tabellen nutzen feste Recent-Limits; Pagination fehlt.
+- Die UI wurde mangels installierter Streamlit-Laufzeit nicht interaktiv gestartet.
+
+### 💡 VORSCHLAG
+- Authentifizierung und Zugriffsschutz vor Remote-Betrieb ergänzen.
+- Pagination und Refresh-Intervall bei wachsendem Datenvolumen einführen.
+
+### ✅ WAS GUT IST
+- Zwei getrennte Tabellen für Events und Findings sind vorhanden.
+- Severity-Filter ist vorhanden.
+- Rohlogs werden in der Standard-Event-Tabelle ausgeblendet.
+- Datenbankinitialisierung wird beim Start aufgerufen.
+- Stacktraces werden nicht an Dashboard-Nutzer ausgegeben.
+
+## Gesamturteil
+
+Die vorgegebene Zielstruktur ist implementiert und die automatisierte Testsuite ist grün. Vor Dauer- oder Remote-Betrieb bleiben insbesondere kontinuierliches Log-Tailing, Zeitquellen-/Jahreszuordnung, Detector-Idempotenz, SQLite-Writer-Strategie und Dashboard-Authentifizierung offen.

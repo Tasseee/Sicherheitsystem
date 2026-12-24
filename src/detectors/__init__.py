@@ -1,0 +1,1 @@
+"""Regelbasierte Erkennung von Sicherheitsereignissen."""
