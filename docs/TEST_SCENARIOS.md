@@ -111,3 +111,13 @@ Die ursprünglichen 15 Szenarien bleiben unverändert. Zusätzlich sichern diese
 | user ist null oder leer | Keine Benutzer-/Distributed-Korrelation; einzelne Events bleiben als Baseline sichtbar | test_missing_username_skips_account_group_but_keeps_baseline |
 
 Gleiche Nutzlast mit unterschiedlichen UUIDs wird weiterhin als unterschiedliche Events gezählt. Der Event-Contract definiert Event-ID als Deduplizierungsschlüssel; eine Content-Hash- oder Rohlog-Deduplizierung ist nicht implementiert.
+
+
+## Windows-Eventlog-Abnahme
+
+| Szenario | Eingabe | Erwartetes Verhalten |
+|---|---|---|
+| Security-Protokoll geleert | Security Event 1102 | `log_cleared`, gespeicherte Metadaten nur `EventID=1102; Channel=Security`, High-Severity-Finding |
+| System-Protokoll geleert | System Event 104 | `log_cleared`, gespeicherte Metadaten nur `EventID=104; Channel=System`, Medium-Severity-Finding |
+| Unbekannte Event-ID | Nicht gemappte ID | Record-ID wird konsumiert, kein Event persistiert |
+| Kanalzugriff verweigert | wevtutil liefert Zugriff verweigert | Poll-Zyklus meldet Fehler; kein Cursor-Fortschritt für den fehlgeschlagenen Poll |

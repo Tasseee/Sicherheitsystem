@@ -135,30 +135,50 @@ Die Wiederherstellung aktiviert die Kopie nicht automatisch. Vor einer späteren
 
 ## Windows Event Log Collector (erste Phase-10-Stufe)
 
-Der Windows-Collector liest die lokalen Kanäle Security und System mit dem Windows-Bordmittel wevtutil.exe. Er normalisiert 4624/4625 (Anmeldungen), 4720 (Benutzerkonto), 4688 (Prozessstart) und 7045 (Dienstinstallation). Security-Log-Clear (1102) und System-Log-Clear (104) bleiben als unknown-Events sichtbar. Optional können PowerShell-Operational-Kanäle für Event 4104 ergänzt werden. CommandLine, ImagePath und ScriptBlockText werden absichtlich nicht in SQLite gespeichert; es bleiben nur reduzierte Metadaten erhalten.
+Der Windows-Collector liest die lokalen Kanäle Security und System mit dem Windows-Bordmittel wevtutil.exe. Er normalisiert 4624/4625 (Anmeldungen), 4720 (Benutzerkonto), 4688 (Prozessstart), 7045 (Dienstinstallation) sowie 1102/104 als eigene `log_cleared`-Events. Ein geleertes Security-Protokoll erzeugt einen High-Severity-Hinweis; ein geleertes System-Protokoll einen Medium-Severity-Hinweis. Gespeichert werden bei diesen Ereignissen nur Event-ID und Kanal, keine Benutzer-/Domänen- oder Backup-Pfadwerte. Optional können PowerShell-Operational-Kanäle für Event 4104 ergänzt werden. CommandLine, ImagePath und ScriptBlockText werden absichtlich nicht in SQLite gespeichert; es bleiben nur reduzierte Metadaten erhalten.
 
-Konfiguration in PowerShell anlegen:
+### Schnelleinrichtung mit PowerShell
+
+Im Repository-Ordner:
 
 ~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_windows.ps1
+~~~
+
+Das Skript erstellt bei Bedarf eine lokale virtuelle Python-Umgebung, installiert `requirements.txt` und kopiert die Beispielkonfiguration. Es ändert keine Windows-Audit-Richtlinien und aktiviert keine optionale Telemetrie. Es benötigt Netzwerkzugriff für pip.
+
+Danach die lokale Konfiguration prüfen:
+
+~~~powershell
+.\.venv\Scripts\python.exe scripts\check_windows_setup.py --config config\windows-sources.yaml
+~~~
+
+Der Vorab-Check liest höchstens einen aktuellen Datensatz je konfiguriertem Kanal, speichert diese Prüfdaten nicht und zeigt keine Event-Inhalte an. Bei fehlendem Lesezugriff zuerst die Berechtigung für genau diesen Kanal klären; den gesamten Collector nicht pauschal als Administrator starten.
+
+Falls du die Einrichtung manuell durchführen möchtest:
+
+~~~powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item config/windows-sources.example.yaml config/windows-sources.yaml
 ~~~
 
 Ein einzelner Testlauf:
 
 ~~~powershell
-python scripts/run_windows_collector.py --config config/windows-sources.yaml --once
+.\.venv\Scripts\python.exe scripts/run_windows_collector.py --config config/windows-sources.yaml --once
 ~~~
 
-Dauerbetrieb:
+Dauerbetrieb (in einem eigenen PowerShell-Fenster):
 
 ~~~powershell
-python scripts/run_windows_collector.py --config config/windows-sources.yaml
+.\.venv\Scripts\python.exe scripts/run_windows_collector.py --config config/windows-sources.yaml
 ~~~
 
-Danach das Dashboard separat starten:
+Danach das Dashboard separat in einem zweiten PowerShell-Fenster starten:
 
 ~~~powershell
-streamlit run dashboard/app.py
+.\.venv\Scripts\python.exe -m streamlit run dashboard/app.py
 ~~~
 
 Der Collector nutzt einen persistenten Record-ID-Cursor pro Kanal. Beim ersten Start werden höchstens die neuesten konfigurierten `max_batch_records` gelesen; ältere Historie wird nicht vollständig nachgeladen. Später werden nur neuere Record IDs abgefragt. Wenn die erste noch verfügbare Record ID eine Lücke zum gespeicherten Cursor zeigt, wird eine Aufbewahrungslücke protokolliert. Ein beobachteter Rücksprung der Record ID startet eine neue Generation. Ein Log-Clear, bei dem sich die Record-ID nicht erkennbar zurücksetzt, kann mit dieser Cursor-Methode allein nicht in jedem Fall erkannt werden.
@@ -173,4 +193,4 @@ Die optionale Quelle Microsoft-Windows-PowerShell/Operational deckt Windows Powe
 
 **Optional: blockierte Netzwerkverbindungen (Event 5157).** In Windows muss unter `secpol.msc` die erweiterte Überwachungsrichtlinie **Sicherheitsrichtlinien → Erweiterte Überwachungsrichtlinienkonfiguration → Systemüberwachungsrichtlinien → Objektzugriff → Verbindungsplattform überwachen (Fehler)** aktiviert sein (die genaue deutsche Beschriftung kann je nach Windows-Version leicht abweichen; englisch: *Audit Filtering Platform Connection – Failure*). Danach kann in `config/windows-sources.yaml` `collect_blocked_network_events: true` gesetzt werden. Diese Option erfasst ausschließlich blockierte Verbindungen aus dem Security-Kanal. Erlaubte Verbindungen (Event 5156) werden bewusst nicht gesammelt, da die Erfolgsprotokollierung sehr viele Ereignisse erzeugen kann. Mini-SOC speichert nur Programm-Basisname, Richtung, Protokoll und Endpunkte; vollständiger Programmpfad, Prozess-ID und Filterdetails werden verworfen. Die Option wirkt ab neu eintreffenden Ereignissen; bereits vom Cursor übersprungene Einträge werden nicht nachträglich eingelesen. Eine einzelne blockierte Verbindung erzeugt keinen Alarm. Erst 30 blockierte Verbindungen innerhalb von 60 Sekunden auf demselben Host lösen einen Low-Severity-Hinweis aus; auch dieser kann durch normale, wiederholte Firewall-Blocks entstehen und ist manuell einzuordnen. Aktiviere Audit-Einstellungen nur auf einem eigenen oder entsprechend verwalteten Gerät und nur, wenn du diese zusätzliche Protokollmenge möchtest. Siehe die Microsoft-Dokumentation zu [Event 5157](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-5157) und zur [Audit Filtering Platform Connection](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/audit-filtering-platform-connection).
 
-Erfolgreiche Netzwerkverbindungen, Dateiänderungen und geplante Aufgaben fehlen weiterhin. Auf dem echten Ziel-PC wurde der Collector noch nicht validiert.
+Erfolgreiche Netzwerkverbindungen, Dateiänderungen und geplante Aufgaben fehlen weiterhin. Der Collector läuft derzeit als normaler Prozess im geöffneten Terminal, nicht als installierter Windows-Dienst. Der Vorab-Check und die CI ersetzen keinen Test auf deinem echten PC.

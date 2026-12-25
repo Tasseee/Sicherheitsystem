@@ -46,11 +46,11 @@ _ACTIONS = {
     ("Security", 4624): EventAction.LOGIN_SUCCESS.value,
     ("Security", 4625): EventAction.LOGIN_FAILED.value,
     ("Security", 4720): EventAction.USER_ADDED.value,
-    ("Security", 1102): EventAction.UNKNOWN.value,
+    ("Security", 1102): EventAction.LOG_CLEARED.value,
     ("Security", 4688): EventAction.PROCESS_START.value,
     ("Security", 4697): EventAction.SERVICE_INSTALLED.value,
     ("Security", 5157): EventAction.NETWORK_CONNECTION_BLOCKED.value,
-    ("System", 104): EventAction.UNKNOWN.value,
+    ("System", 104): EventAction.LOG_CLEARED.value,
     ("System", 7045): EventAction.SERVICE_INSTALLED.value,
     ("Microsoft-Windows-PowerShell/Operational", 4104): EventAction.POWERSHELL_SCRIPT_BLOCK.value,
     ("PowerShellCore/Operational", 4104): EventAction.POWERSHELL_SCRIPT_BLOCK.value,
@@ -219,6 +219,10 @@ def parse_event_xml(
         src_ip = _safe_ip(data.get("IpAddress"))
     elif numeric_event_id == 4720:
         user = _safe_user(data.get("TargetUserName"))
+    elif numeric_event_id in {1102, 104}:
+        # Keep log-clear evidence useful without retaining actor/domain or backup-path data.
+        log_name = "Security" if numeric_event_id == 1102 else "System"
+        raw = f"EventID={numeric_event_id}; Channel={log_name}"
     elif numeric_event_id == 4688:
         user = _safe_user(data.get("SubjectUserName"))
         process_name = _safe_process_basename(data.get("NewProcessName")) or "unknown"

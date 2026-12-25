@@ -176,3 +176,23 @@ rules:
     group_by: host
     threshold: 30
     window_seconds: 60
+
+  - id: windows_security_log_cleared
+    description: "Das Windows-Sicherheitsprotokoll wurde geleert"
+    severity: high
+    match:
+      source: windows_security
+      action: log_cleared
+    group_by: id
+    threshold: 1
+    window_seconds: 1
+
+  - id: windows_system_log_cleared
+    description: "Das Windows-Systemprotokoll wurde geleert"
+    severity: medium
+    match:
+      source: windows_system
+      action: log_cleared
+    group_by: id
+    threshold: 1
+    window_seconds: 1
