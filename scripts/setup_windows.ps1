@@ -104,6 +104,7 @@ Write-MiniSocStatus -Kind OK -Message "Alle Projektabhängigkeiten sind installi
 
 $ConfigPath = Join-Path $ProjectRoot "config\windows-sources.yaml"
 $ExamplePath = Join-Path $ProjectRoot "config\windows-sources.example.yaml"
+$RestrictedMode = $false
 if (-not (Test-Path $ConfigPath)) {
     Copy-Item $ExamplePath $ConfigPath
     Write-MiniSocStatus -Kind OK -Message "Lokale Windows-Konfiguration wurde angelegt."
@@ -132,10 +133,101 @@ try {
     Write-MiniSocStep -Number 5 -Total 7 -Title "WINDOWS EVENTLOG-ZUGRIFF"
     Write-MiniSocStatus -Kind INFO -Message "Prüfe die lokalen Leserechte für Windows-Ereignisprotokolle..."
     & $VenvPython scripts/check_windows_setup.py --config $ConfigPath
+    $preflightExit = $LASTEXITCODE
+    if ($preflightExit -ne 0) {
+        Write-MiniSocStatus -Kind WARN -Message "Mindestens ein aktivierter Windows-Kanal ist nicht lesbar."
+        Write-Host ""
+        Write-Host "  Du kannst abbrechen und die Leseberechtigung später gezielt prüfen." -ForegroundColor White
+        Write-Host "  Oder ausdrücklich im eingeschränkten Modus fortfahren:" -ForegroundColor White
+        Write-Host "  - Nur Kanäle mit eindeutigem 'Access is denied' werden deaktiviert." -ForegroundColor Yellow
+        Write-Host "  - Andere Fehler führen weiterhin zum Abbruch." -ForegroundColor Yellow
+        Write-Host "  - Die bisherige Konfiguration wird vorher als Backup gesichert." -ForegroundColor Yellow
+        Write-Host "  - Security deaktiviert bedeutet: keine Windows-Login-/Security-Erkennungen." -ForegroundColor Red
+        $choice = Read-Host "Eingeschränkten Modus aktivieren und fortfahren? [j/N]"
+        if ($choice -match '^[JjYy]
+
+    Write-MiniSocStep -Number 6 -Total 7 -Title "COLLECTOR TESTLAUF"
+    Write-MiniSocStatus -Kind INFO -Message "Führe einen einmaligen Collector-Lauf durch..."
+    & $VenvPython scripts/run_windows_collector.py --config $ConfigPath --once
     if ($LASTEXITCODE -ne 0) {
-        throw "Windows-Vorab-Check fehlgeschlagen. Prüfe die Leserechte der konfigurierten Kanäle. Es wurden keine Autostart-Aufgaben eingerichtet."
+        throw "Collector-Testlauf fehlgeschlagen. Prüfe die Ausgabe oben; Autostart wurde nicht eingerichtet."
     }
-    Write-MiniSocStatus -Kind OK -Message "Windows-Ereignisprotokolle sind lesbar."
+    Write-MiniSocStatus -Kind OK -Message "Collector-Testlauf wurde erfolgreich abgeschlossen."
+} finally {
+    Pop-Location
+}
+
+if (-not $SkipAutostart) {
+    Write-MiniSocStep -Number 7 -Total 7 -Title "AUTOSTART UND DASHBOARD"
+    Write-MiniSocStatus -Kind INFO -Message "Richte Autostart für dieses Windows-Benutzerkonto ein..."
+    $AutostartScript = Join-Path $PSScriptRoot "install_windows_autostart.ps1"
+    & $AutostartScript
+
+    $DashboardReady = $false
+    Write-MiniSocStatus -Kind INFO -Message "Warte auf den Dashboard-Healthcheck..."
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        try {
+            $response = Invoke-WebRequest -Uri "http://127.0.0.1:8501/_stcore/health" -UseBasicParsing -TimeoutSec 2
+            if ($response.StatusCode -eq 200) {
+                $DashboardReady = $true
+                break
+            }
+        } catch {
+            Start-Sleep -Seconds 1
+        }
+    }
+
+    $CollectorReady = $false
+    for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        $collectorTask = Get-ScheduledTask -TaskName "MiniSOC-Collector" -ErrorAction SilentlyContinue
+        if ($null -ne $collectorTask -and $collectorTask.State -eq "Running") {
+            $CollectorReady = $true
+            break
+        }
+        Start-Sleep -Seconds 1
+    }
+
+    if (-not $DashboardReady -or -not $CollectorReady) {
+        Write-MiniSocStatus -Kind FAIL -Message "Collector oder Dashboard wurde nicht erfolgreich gestartet."
+        Write-MiniSocStatus -Kind WARN -Message "Autostart-Aufgaben werden zur Sicherheit wieder entfernt."
+        & (Join-Path $PSScriptRoot "uninstall_windows.ps1")
+        throw "Hintergrund-Smoke-Test fehlgeschlagen. Prüfe die Logs unter %LOCALAPPDATA%\MiniSOC\Runtime."
+    }
+    Write-MiniSocStatus -Kind OK -Message "Dashboard und Collector laufen."
+    Start-Process "http://127.0.0.1:8501"
+} else {
+    Write-MiniSocStep -Number 7 -Total 7 -Title "AUTOSTART ÜBERSPRUNGEN"
+    Write-MiniSocStatus -Kind INFO -Message "Autostart wurde auf Wunsch übersprungen (-SkipAutostart)."
+}
+
+Write-MiniSocComplete -Message "Installation und lokale Tests erfolgreich."
+if (-not $SkipAutostart) {
+    Write-MiniSocStatus -Kind OK -Message "Collector und Dashboard starten bei der nächsten Windows-Anmeldung automatisch."
+} else {
+    Write-MiniSocStatus -Kind INFO -Message "Autostart wurde nicht eingerichtet."
+}
+Write-MiniSocStatus -Kind OK -Message "Dashboard: http://127.0.0.1:8501"
+Write-MiniSocStatus -Kind INFO -Message "Stoppen: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop_mini_soc.ps1"
+Write-MiniSocStatus -Kind INFO -Message "Autostart entfernen: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\uninstall_windows.ps1"
+Write-MiniSocStatus -Kind INFO -Message "Hinweis: Der erste Collector-Lauf liest bis zu max_batch_records Events pro Kanal in die lokale SQLite-Datenbank."
+) {
+            Write-MiniSocStatus -Kind WARN -Message "Richte den eingeschränkten Modus nur für bestätigte Berechtigungsfehler ein..."
+            & $VenvPython scripts/configure_windows_sources.py --config $ConfigPath --disable-unreadable
+            if ($LASTEXITCODE -ne 0) {
+                throw "Der eingeschränkte Modus konnte nicht sicher eingerichtet werden. Die Installation wurde gestoppt."
+            }
+            & $VenvPython scripts/check_windows_setup.py --config $ConfigPath
+            if ($LASTEXITCODE -ne 0) {
+                throw "Der erneute Windows-Vorab-Check ist fehlgeschlagen. Es wurden keine Autostart-Aufgaben eingerichtet."
+            }
+            $RestrictedMode = $true
+            Write-MiniSocStatus -Kind OK -Message "Eingeschränkte Konfiguration wurde gespeichert; lesbare Kanäle sind bereit."
+        } else {
+            throw "Windows-Vorab-Check abgebrochen. Prüfe die Leserechte der genannten Kanäle. Es wurden keine Autostart-Aufgaben eingerichtet."
+        }
+    } else {
+        Write-MiniSocStatus -Kind OK -Message "Alle aktivierten Windows-Ereignisprotokolle sind lesbar."
+    }
 
     Write-MiniSocStep -Number 6 -Total 7 -Title "COLLECTOR TESTLAUF"
     Write-MiniSocStatus -Kind INFO -Message "Führe einen einmaligen Collector-Lauf durch..."
