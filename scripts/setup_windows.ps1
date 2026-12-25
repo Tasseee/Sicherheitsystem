@@ -97,10 +97,19 @@ if (-not $SkipAutostart) {
             Start-Sleep -Seconds 1
         }
     }
-    if (-not $DashboardReady) {
-        Write-Warning "Dashboard wurde nicht erreichbar. Entferne den Autostart wieder."
+    $CollectorReady = $false
+    for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        $collectorTask = Get-ScheduledTask -TaskName "MiniSOC-Collector" -ErrorAction SilentlyContinue
+        if ($null -ne $collectorTask -and $collectorTask.State -eq "Running") {
+            $CollectorReady = $true
+            break
+        }
+        Start-Sleep -Seconds 1
+    }
+    if (-not $DashboardReady -or -not $CollectorReady) {
+        Write-Warning "Collector oder Dashboard wurde nicht erfolgreich gestartet. Entferne den Autostart wieder."
         & $WindowsPowerShell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "uninstall_windows.ps1")
-        throw "Dashboard-Smoke-Test fehlgeschlagen. Prüfe die Logs unter %LOCALAPPDATA%\MiniSOC\Runtime."
+        throw "Hintergrund-Smoke-Test fehlgeschlagen. Prüfe die Logs unter %LOCALAPPDATA%\MiniSOC\Runtime."
     }
     Start-Process "http://127.0.0.1:8501"
 } else {
