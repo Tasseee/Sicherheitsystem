@@ -6,7 +6,7 @@ Mini-SOC sammelt Authentifizierungsereignisse aus dem Heimnetzwerk, überführt 
 
 ## Die fünf Bausteine
 
-1. **Collector** (src/collector/cursor.py, src/collector/service.py) – Liest Linux-Auth-Logdateien fortlaufend per Poll-Zyklus mit persistentem Byte-Cursor, vollständigen Zeilen, Dateiidentität, Rotation und persistentem Discard-Zustand. `src/collector/auth_log.py` bleibt als einfacher Snapshot-Collector erhalten.
+1. **Collector** (`src/collector/cursor.py`, `src/collector/service.py`, `src/collector/windows_eventlog.py`, `src/collector/windows_service.py`) – Liest Linux-Auth-Logdateien mit persistentem Byte-Cursor und Windows Security-/System-Kanäle mit persistentem EventRecordID-Cursor. `wevtutil` wird ohne Shell und mit begrenzten Abfragen aufgerufen.
 2. **Normalizer** (src/normalizer/) – Parst Syslog-/SSH-, sudo- und useradd-Zeilen, erzeugt UUIDv4-IDs und bildet Rohmeldungen auf die erlaubten Action-Werte ab.
 3. **Storage** (src/storage/) – Speichert Events, Quellpositionen, Dateigenerationen, Audit-Einträge und Finding-Evidenz in SQLite. Ingestion sowie Occurrence-/Evidence-Updates sind transaktional.
 4. **Detectors** (src/detectors/engine.py, src/detectors/correlation.py) – Führt die zehn YAML-Regeln mit Evidenz-Identität sowie zwei zeitliche Korrelationsfälle aus. Findings werden idempotent über Occurrence-Key und Evidence-Fingerprint gespeichert.
@@ -59,4 +59,4 @@ Die verbindlichen Feldnamen, Typen, Enum-Werte, Validierungsregeln und öffentli
 - YAML- und Phase-9-Findings werden mit stabilen Occurrence- und Evidenz-Identitäten gespeichert; wiederholte Polls erzeugen keine zweite logische Occurrence.
 - Telegram ist opt-in und best-effort; eine persistente Outbox fehlt.
 - Das Dashboard ist read-only und zeigt Rohlogs standardmäßig nicht an. Remote-Betrieb bleibt ohne Authentifizierung gesperrt.
-- Der Collector verarbeitet aktuell nur konfigurierte Linux-Auth-Logquellen. Prozesse, Netzwerkverbindungen, Dateiänderungen und Windows Event Logs fehlen.
+- Der Linux-Collector verarbeitet konfigurierte Auth-Logdateien. Der separate Windows-Collector verarbeitet Security-/System-Eventlogs und normalisiert 4624 (Login-Erfolg), 4625 (Login-Fehler) sowie 4720 (Kontoanlage); Log-Clear-Events werden als `unknown` sichtbar. Prozessstarts, Netzwerkverbindungen und Dateiänderungen fehlen weiterhin.

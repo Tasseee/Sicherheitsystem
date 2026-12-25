@@ -10,7 +10,7 @@ Collector → Normalizer → Storage → Detectors → Alerter
                                   Dashboard
 ```
 
-Der aktuelle produktive Datenpfad im Projekt verarbeitet **konfigurierte Linux-Auth-/Syslog-Dateien**. Das Projekt ist noch kein vollständiger PC-/Endpoint-Monitor: Prozess-, Netzwerk-, Datei- und Windows-/macOS-Telemetrie sind noch nicht angeschlossen.
+Der produktive Datenpfad verarbeitet konfigurierte Linux-Auth-/Syslog-Dateien und – als erste Phase-10-Stufe – Windows Security-/System-Ereignisprotokolle. Prozess-, Netzwerk- und Datei-Telemetrie sind noch nicht angeschlossen; das Projekt ist noch kein vollständiger PC-/Endpoint-Monitor.
 
 ## Phasen
 
@@ -26,7 +26,7 @@ Der aktuelle produktive Datenpfad im Projekt verarbeitet **konfigurierte Linux-A
 | 7 | Regelpaket | Zehn defensive Regeln mit positiven und negativen Regressionstests | Projektleitung | 🟢 Abgeschlossen |
 | 8 | Anomalie-Erkennung | Host-spezifischer Isolation Forest mit getrennter Baseline, Qualitäts-Gates und erklärbaren Scores | DS-B | 🟢 Abgeschlossen |
 | 9 | Dauerhafte Linux-Auth-Pipeline und zeitliche Korrelation | Persistenter Cursor, Rotation/Replay, Multi-Source-Polling, YAML- und Zeitkorrelation, idempotente Finding-Evidenz | Projektleitung | 🟢 Abgeschlossen |
-| 10 | PC-/Endpoint-Telemetrie | Zusätzliche OS-Collector für Prozesse, Netzwerk, Dateien, Dienste und Systemereignisse | Projektleitung + DS-A | ⚪ Geplant |
+| 10 | PC-/Endpoint-Telemetrie | Windows Security-/System-Eventlog-MVP; anschließend Prozess-, Netzwerk- und Datei-Telemetrie | Projektleitung + DS-A | 🟡 In Arbeit |
 
 ## Aktueller Abnahmestand
 
@@ -46,7 +46,7 @@ Der aktuelle produktive Datenpfad im Projekt verarbeitet **konfigurierte Linux-A
 ## Querschnittsarbeit und Betriebsgrenzen
 
 1. **Collector-Dauerbetrieb:** Der neue Poll-Dienst kann Linux-Auth-Logs fortlaufend per Polling verarbeiten. Er muss als separater Prozess gestartet werden; das Dashboard startet ihn nicht. Ein systemd-/Windows-Service-Paket ist noch nicht enthalten.
-2. **Unterstützte Quellen:** Der aktuelle Dienst liest konfigurierte Linux-Auth-/Syslog-Dateien wie `/var/log/auth.log` oder `/var/log/secure`. Windows Event Log, macOS Unified Logging, journald/auditd sowie Prozess-, Netzwerk- und Datei-Telemetrie sind noch nicht integriert.
+2. **Unterstützte Quellen:** Der Linux-Dienst liest konfigurierte Auth-/Syslog-Dateien. Der separate Windows-Dienst liest `Security` und `System` über `wevtutil`, mit persistentem `EventRecordID`-Cursor. Windows-Prozess-, Netzwerk- und Datei-Telemetrie, macOS Unified Logging sowie journald/auditd sind noch nicht integriert.
 3. **Copytruncate:** Ein Copytruncate-Fall, der Dateiidentität, Größe und geprüften Checkpoint unverändert erscheinen lässt, bleibt technisch nicht zuverlässig erkennbar. Diese Grenze ist dokumentiert.
 4. **SQLite-Parallelität:** Der MVP erwartet einen aktiven Ingestion-Worker pro `source_id`. Cursor-CAS und `BEGIN IMMEDIATE` verhindern partielle/konkurrierende Cursor-Commits; es gibt aber keinen globalen verteilten Worker-Lease-Manager.
 5. **Alert-Outbox:** Telegram ist explizit opt-in und best-effort. Ohne persistente Outbox gibt es keine Exactly-once-Zustellung und bei einem Prozessabbruch zwischen DB-Commit und Versand kann eine Benachrichtigung verloren gehen.
@@ -74,10 +74,10 @@ Vor Umsetzung werden pro Betriebssystem Berechtigungen, Datenschutz, Speicherbed
 
 ## Nächste Schritte
 
-1. Den Collector mit der echten lokalen Linux-Auth-Logdatei des Zielsystems testen; Leserechte, Logformat und Rotation des konkreten Systems prüfen.
-2. Den Poll-Dienst als optionalen lokalen Service (z. B. systemd auf Linux) paketieren und einen sicheren Status-/Stop-Prozess ergänzen.
-3. Danach die Isolation-Forest-Baseline kontrolliert in den Poll-Zyklus integrieren.
-4. Anschließend Phase 10 für zusätzliche Endpoint-Collector planen, beginnend mit einer klar ausgewählten Zielplattform.
+1. Den Windows-Collector auf dem echten Ziel-PC testen: Security-Lesezugriff, Systemkanal, Record-ID-Cursor und Eventlog-Lösch-/Aufbewahrungsfälle prüfen.
+2. Danach zusätzliche Windows-Prozess-/Dienst-Telemetrie mit klaren Datenschutz- und Ressourcenlimits ergänzen.
+3. Einen sicheren lokalen Service- und Stop-Prozess für Windows und Linux paketieren.
+4. Die Isolation-Forest-Baseline kontrolliert in die persistenten Poll-Zyklen integrieren.
 
 ## Detector-Suppression – abgeschlossener Follow-up
 
