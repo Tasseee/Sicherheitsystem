@@ -111,7 +111,10 @@ def verify_database(path: PathLike) -> VerificationResult:
 
 
 def _sync_file(path: Path) -> None:
-    descriptor = os.open(path, os.O_RDONLY)
+    # On Windows, os.fsync() uses FlushFileBuffers, which requires a handle
+    # opened with write access. POSIX permits fsync() on a read-only descriptor.
+    flags = os.O_RDWR if os.name == "nt" else os.O_RDONLY
+    descriptor = os.open(path, flags)
     try:
         os.fsync(descriptor)
     finally:
