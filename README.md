@@ -22,7 +22,7 @@ Das Dashboard wird nach erfolgreicher Einrichtung unter http://127.0.0.1:8501 ge
 ### Dashboard bedienen
 
 - **Übersicht:** Momentaufnahme der zuletzt gespeicherten Events und Findings. Über „Automatische Aktualisierung“ kann die Anzeige alle 10, 30 oder 60 Sekunden neu aus der Datenbank geladen werden. Das startet keinen Collector; der Collector bleibt ein separater Prozess.
-- **Einrichtung & Diagnose:** Prüft lokale Dateien und zeigt auf Windows für jeden aktivierten Event-Kanal getrennt, ob der aktuelle Benutzer ihn lesen kann. Der Check liest maximal einen Datensatz pro Kanal, speichert keine Daten und verändert keine Berechtigungen.
+- **Einrichtung & Diagnose:** Prüft lokale Dateien und zeigt auf Windows für jeden aktivierten Event-Kanal getrennt, ob der aktuelle Benutzer ihn lesen kann. Der Check liest maximal einen Datensatz pro Kanal, speichert keine Daten und verändert keine Berechtigungen. Wird ein Kanal eindeutig mit „Access is denied“ blockiert, kann der Installer nach ausdrücklicher Bestätigung in einem eingeschränkten Modus fortfahren; die vorherige Konfiguration wird gesichert und die fehlenden Erkennungen werden ausdrücklich angezeigt.
 - **Alarmzentrale / Event-Explorer:** Findings und Events lassen sich filtern und als CSV exportieren. Rohlogs werden nicht in den CSV-Export aufgenommen; im Explorer bleiben sie separat und bewusst aufklappbar.
 - **Systemstatus:** Unterscheidet vorhandene Module von protokolliertem Collector-Betrieb. Eine vorhandene Komponente wird nicht automatisch als laufender Prozess dargestellt.
 - **Backup & Wiederherstellung:** Erstellt ein geprüftes SQLite-Online-Backup. Die Wiederherstellung wird immer in eine neue Datei geschrieben und ersetzt niemals automatisch die aktive Datenbank.
