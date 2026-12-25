@@ -120,3 +120,30 @@ Zusätzliche Regressionen decken fehlende bzw. leere Quell-IP und Benutzerkennun
 ### CI-Abnahme – partieller Suppression-Fix
 
 GitHub Actions für Commit `89c8edbe838f4f4681afe59bb6959643709e4f45` ist mit Erfolg abgeschlossen. Python 3.11, 3.12 und 3.13 haben jeweils pytest, compileall und den Smoke-Test aller sechs Dashboard-Seiten erfolgreich abgeschlossen. Die Testsuite umfasst 80 Fälle einschließlich Parameter-Varianten.
+
+## Phase 8 – Isolation Forest (PR #6, technische CI-Abnahme)
+
+**Kandidat:** Commit `7452db98408cd9e8a40de230d79b310e5d5aa9cf`  
+**Pull Request:** https://github.com/Tasseee/Sicherheitsystem/pull/6  
+**Workflow:** https://github.com/Tasseee/Sicherheitsystem/actions/runs/51786238227
+
+### Implementierter Umfang
+- Eigenständiges optionales Modul `src/detectors/anomaly.py`; bestehender Event-/Finding-Contract und YAML-Regeln bleiben unverändert.
+- Acht fest definierte Merkmale, UTC-Epoch-Fenster `[start, end)`, getrennt nach Host.
+- Event-Validierung über den bestehenden `Event`-Contract, UUIDv4-Prüfung, kontrolliertes Überspringen ungültiger Events und Deduplizierung identischer IDs; Konflikte bei unterschiedlichem Inhalt werden abgewiesen.
+- Strikt getrennte Funktionen zum Feature-Building, Baseline-Training und Scoring. Pro Host ein Modell; Scoring-Zeiträume müssen nach dem Baseline-Zeitraum liegen.
+- Qualitäts-Gates: mindestens 30 Baseline-Fenster, mindestens drei variable Features; 30–99 Fenster werden als `baseline_thin` markiert.
+- Isolation Forest mit 100 Estimators, `random_state=42`, konfigurierbarem `contamination` (Standard 0.05).
+- Ergebnis enthält Score-Richtung/-Schwelle, Baseline-Status und Median/MAD-basierte Feature-Abweichungshinweise. Diese sind keine kausalen Feature-Importances.
+- Optionale Konvertierung in das unveränderte Finding-Schema; dünne Baseline höchstens Severity `low`, sonst höchstens `medium`.
+
+### Abhängigkeit
+`scikit-learn>=1.8,<1.9` ist ergänzt. Der Versionsbereich ist gewählt, weil scikit-learn 1.8 Python 3.11–3.14 unterstützt; neuere 1.10.x-Releases unterstützen Python 3.12–3.15 und würden damit die bestehende Python-3.11-Matrix verlassen. Siehe offizielle Installations-/Versionshinweise: https://scikit-learn.org/stable/install.html.
+
+### Verifikation
+- Fokussierte lokale Phase-8-Suite: 37 Tests bestanden (Python 3.13.5, scikit-learn 1.8.0).
+- PR-CI: **117 pytest-Fälle bestanden auf Python 3.11, 3.12 und 3.13**.
+- In allen drei Matrix-Jobs zusätzlich `compileall` und Streamlit-AppTest für alle sechs Dashboard-Seiten erfolgreich.
+
+### Noch nicht abgenommen
+PR #6 ist ein Integrationskandidat und nicht mit einem produktionsreifen ML-Detector gleichzusetzen. Die Testdaten sind synthetisch; reale False-Positive-/False-Negative-Raten sind nicht gemessen. Leere Zeitfenster werden nicht bewertet. Ein ungewöhnliches Muster kann legitime Wartung sein; das Modell bestimmt keine Absicht. Unabhängiger Code-Review und bewusste PR-Merge-Entscheidung stehen noch aus.
