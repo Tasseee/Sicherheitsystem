@@ -51,7 +51,7 @@ Der aktuelle produktive Datenpfad im Projekt verarbeitet **konfigurierte Linux-A
 4. **SQLite-Parallelität:** Der MVP erwartet einen aktiven Ingestion-Worker pro `source_id`. Cursor-CAS und `BEGIN IMMEDIATE` verhindern partielle/konkurrierende Cursor-Commits; es gibt aber keinen globalen verteilten Worker-Lease-Manager.
 5. **Alert-Outbox:** Telegram ist explizit opt-in und best-effort. Ohne persistente Outbox gibt es keine Exactly-once-Zustellung und bei einem Prozessabbruch zwischen DB-Commit und Versand kann eine Benachrichtigung verloren gehen.
 6. **Dashboard-Zugriff:** Das Dashboard ist lokal und read-only. Remote-Betrieb bleibt bis zur Authentifizierung und Zugriffsbeschränkung ausdrücklich gesperrt.
-7. **Datenaufbewahrung:** Phase 9 führt keine automatische Retention oder Bereinigung ein. Aufbewahrungsfrist, sichere Löschung und getesteter Backup-/Restore-Ablauf sind vor längerem Dauerbetrieb festzulegen.
+7. **Datenaufbewahrung und Backup:** Automatische Retention/Bereinigung ist weiterhin nicht implementiert. `scripts/manage_db.py` bietet SQLite-Online-Backup, Integritätsprüfung und nicht-destruktive Wiederherstellung in einen neuen Zielpfad. Regelmäßige, externe Off-Host-Sicherung und ein geplanter Wiederanlauf bleiben Aufgabe des Betreibers.
 8. **Anomalieerkennung:** Isolation Forest ist als Modul vorhanden, wird aber noch nicht vom Poll-Dienst trainiert oder gescort. Eine spätere Integration braucht eine echte Baseline- und Coverage-Strategie, statt leere Zeitfenster zu erfinden.
 
 ## PC-weite Überwachung – geplante Erweiterung
