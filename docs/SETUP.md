@@ -180,7 +180,8 @@ Nach dem Start findest du unter **Einrichtung & Diagnose** einen lokalen Check:
 - Die Datenbank, virtuelle Python-Umgebung und lokale Quellkonfiguration werden angezeigt.
 - Auf Windows wird jeder aktivierte Event-Kanal einzeln mit einer read-only Abfrage geprüft. Maximal ein aktueller Datensatz je Kanal wird gelesen; es werden keine Events gespeichert und keine Cursor verändert.
 - Bei fehlendem Zugriff steht der konkrete Kanal (z. B. `Security`) in der Tabelle. Der Installer ändert keine Windows-Berechtigungen und startet den Collector nicht pauschal als Administrator.
-- Ein Kanal kann vorübergehend in `config/windows-sources.yaml` mit `enabled: false` deaktiviert werden. Dadurch fehlen alle Erkennungen, die von diesem Kanal abhängen. Aktiviere ihn erst wieder, wenn die Leseberechtigung vorhanden ist.
+- Wenn ein Kanal eindeutig mit „Access is denied“ blockiert ist, bietet der Installer nach dem ersten Abbruch ausdrücklich einen eingeschränkten Modus an. Nur nach Eingabe von „j“ werden genau diese blockierten Kanäle deaktiviert. Die vorige Konfiguration wird vorher als zeitgestempeltes Backup gesichert. Andere Fehler und der Fall, dass kein Kanal lesbar bleibt, führen weiterhin zum Abbruch.
+- Ohne den Security-Kanal fehlen Windows-Login-, Konto- und Security-Log-Erkennungen. Das ist kein vollwertiger Windows-Überwachungsmodus. Sobald die Leseberechtigung funktioniert, kann Security in `config/windows-sources.yaml` wieder mit `enabled: true` aktiviert werden.
 
 ### Dashboard-Aktualisierung und Datensicherung
 
