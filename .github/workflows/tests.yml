@@ -32,7 +32,7 @@ jobs:
       - name: Run test suite
         run: pytest -v
       - name: Compile Python modules
-        run: python -m compileall -q src dashboard tests
+        run: python -m compileall -q src dashboard tests scripts
       - name: Smoke-test all dashboard pages
         run: |
           python - <<'PY'
@@ -74,3 +74,25 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Test Windows Event Log adapter and service
         run: pytest -q tests/test_windows_eventlog.py tests/test_windows_storage.py tests/test_windows_service.py
+      - name: Validate Windows automation script syntax
+        shell: pwsh
+        run: |
+          $files = @(
+            "scripts/setup_windows.ps1",
+            "scripts/install_windows_autostart.ps1",
+            "scripts/start_mini_soc.ps1",
+            "scripts/stop_mini_soc.ps1",
+            "scripts/uninstall_windows.ps1",
+            "scripts/run_windows_collector_task.ps1",
+            "scripts/run_windows_dashboard_task.ps1"
+          )
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error ("{0}: {1}" -f $file, $_.Message) }
+              throw "PowerShell syntax check failed: $file"
+            }
+            Write-Host "[OK] $file"
+          }

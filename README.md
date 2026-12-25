@@ -13,29 +13,29 @@ pip install -r requirements.txt
 pytest -v
 ~~~
 
-### Windows: erster lokaler Test
+### Windows: automatische Installation und Tests
 
-In einem PowerShell-Fenster im Repository-Ordner:
+Im Repository-Ordner PowerShell öffnen und genau diesen Befehl ausführen:
 
 ~~~powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_windows.ps1
-.\.venv\Scripts\python.exe scripts\check_windows_setup.py --config config\windows-sources.yaml
-.\.venv\Scripts\python.exe scripts\run_windows_collector.py --config config\windows-sources.yaml --once
 ~~~
 
-Wenn der einmalige Lauf `ok: true` meldet, den Collector in einem Fenster dauerhaft starten:
+Das Skript richtet .venv ein, installiert die Abhängigkeiten, führt die vollständige pytest-Suite und compileall aus, prüft die Eventlog-Berechtigungen, macht einen echten einmaligen Collector-Lauf und richtet anschließend den Autostart für dein aktuelles Windows-Konto ein. Collector und Dashboard starten dann bei jeder Anmeldung automatisch. Das Dashboard läuft nur lokal unter http://127.0.0.1:8501.
+
+**Steuerung:**
 
 ~~~powershell
-.\.venv\Scripts\python.exe scripts\run_windows_collector.py --config config\windows-sources.yaml
+# Mini-SOC stoppen
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop_mini_soc.ps1
+
+# Autostart entfernen und Mini-SOC stoppen (Datenbank bleibt erhalten)
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\uninstall_windows.ps1
 ~~~
 
-In einem zweiten Fenster das Dashboard starten:
+Die Installation benötigt normalen Netzwerkzugriff für pip. Sie fordert keine pauschalen Administratorrechte an, ändert keine Firewall-Regeln und aktiviert keine optionalen Audit-Richtlinien. Wenn Windows das Lesen des Security-Kanals verweigert, bricht der Installer vor der Autostart-Einrichtung ab und zeigt den betroffenen Kanal. Der einmalige Collector-Lauf kann beim ersten Start bis zu 100 aktuelle Events pro Kanal in data/soc.db speichern. Die beiden Aufgaben werden separat durch den Windows-Aufgabenplaner verwaltet. Logs liegen unter %LOCALAPPDATA%\MiniSOC\Runtime.
 
-~~~powershell
-.\.venv\Scripts\python.exe -m streamlit run dashboard/app.py
-~~~
-
-Öffne die lokale Streamlit-Adresse, die das Terminal ausgibt. Security-Protokoll-Löschungen (Event 1102) erscheinen als High-, System-Protokoll-Löschungen (Event 104) als Medium-Severity-Hinweis. Diese Ereignisse nicht künstlich durch Leeren der Windows-Protokolle erzeugen; prüfe die Parser-/Detector-Tests in CI. Die optionale Netzwerk- und PowerShell-Protokollierung bleibt standardmäßig deaktiviert.
+Die automatische Aufgabe läuft im Kontext deines Benutzers und startet nach der Anmeldung, nicht vor der Windows-Anmeldung. Der CI-Test prüft die PowerShell-Syntax und die Windows-Collector-Tests; die Berechtigungen und tatsächliche Ereignisverfügbarkeit auf deinem PC werden erst durch den Installationslauf geprüft.
 
 ### Echte Logquelle einrichten (Linux)
 
