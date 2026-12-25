@@ -205,6 +205,10 @@ ACTIONS = {
     "login_failed": "❌ Login fehlgeschlagen",
     "sudo_command": "🔑 sudo-Aktion",
     "user_added": "👤 Benutzeranlage",
+    "process_start": "▶️ Prozessstart",
+    "powershell_process_start": "⚡ PowerShell gestartet",
+    "powershell_script_block": "📜 PowerShell-Script-Block",
+    "service_installed": "🧩 Dienst installiert",
     "unknown": "❔ Unbekanntes Event",
 }
 WHY = {
@@ -212,6 +216,10 @@ WHY = {
     "login_success": "Ein erfolgreicher externer Root-Login kann direkten privilegierten Zugriff bedeuten.",
     "sudo_command": "Viele Aktionen mit erhöhten Rechten in kurzer Zeit können auffällig sein – besonders außerhalb normaler Wartung.",
     "user_added": "Unerwartete neue Konten können zusätzliche Zugänge schaffen.",
+    "process_start": "Prozessstarts helfen dabei, lokale Aktivität zeitlich einzuordnen. Argumente werden aus Datenschutzgründen nicht gespeichert.",
+    "powershell_process_start": "Ein gestarteter PowerShell-Prozess ist allein kein Beweis für schädliche Aktivität.",
+    "powershell_script_block": "Script-Block-Ereignisse zeigen PowerShell-Aktivität; der gespeicherte Event enthält bewusst keinen Skriptinhalt.",
+    "service_installed": "Neue Dienste können legitime Installationen sein, sollten bei unerwartetem Auftreten aber geprüft werden.",
 }
 TITLES = {
     "ssh_bruteforce": "SSH-Passwortraten",
@@ -224,6 +232,8 @@ TITLES = {
     "repeated_external_root_logins": "Wiederholte externe Root-Logins",
     "root_login_external": "Externer Root-Login",
     "single_failed_login": "Einzelner Fehlversuch",
+    "windows_service_installed": "Windows-Dienst installiert",
+    "windows_powershell_script_block_burst": "PowerShell-Script-Block-Flut",
 }
 PAGES = {
     "Übersicht": ("⌂", "Lagebild", "Die wichtigsten Zahlen und die letzten Aktivitäten auf einen Blick."),
@@ -316,6 +326,9 @@ def overview_page(events: list[dict], findings: list[dict]) -> None:
         ("Login-Fehler", actions["login_failed"], "#fbbf5a"),
         ("Erfolgreiche Logins", actions["login_success"], "#4adea0"),
         ("Benutzeranlagen", actions["user_added"], "#fb9664"),
+        ("Prozessstarts", actions["process_start"] + actions["powershell_process_start"], "#56c5f5"),
+        ("Dienstinstallationen", actions["service_installed"], "#fb9664"),
+        ("PowerShell-Blöcke", actions["powershell_script_block"], "#b6a2ff"),
         ("sudo-Aktivitäten", actions["sudo_command"], "#b6a2ff"),
     ])
     st.markdown(
@@ -355,7 +368,11 @@ def overview_page(events: list[dict], findings: list[dict]) -> None:
         st.markdown("**Was ist passiert?**")
         action_rows = [
             {"Aktivität": ACTIONS.get(key, key), "Anzahl": actions[key]}
-            for key in ("login_failed", "login_success", "sudo_command", "user_added", "unknown")
+            for key in (
+                "login_failed", "login_success", "sudo_command", "user_added",
+                "process_start", "powershell_process_start", "powershell_script_block",
+                "service_installed", "unknown",
+            )
             if actions[key]
         ]
         if action_rows:
