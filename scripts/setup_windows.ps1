@@ -144,79 +144,7 @@ try {
         Write-Host "  - Die bisherige Konfiguration wird vorher als Backup gesichert." -ForegroundColor Yellow
         Write-Host "  - Security deaktiviert bedeutet: keine Windows-Login-/Security-Erkennungen." -ForegroundColor Red
         $choice = Read-Host "Eingeschränkten Modus aktivieren und fortfahren? [j/N]"
-        if ($choice -match '^[JjYy]
-
-    Write-MiniSocStep -Number 6 -Total 7 -Title "COLLECTOR TESTLAUF"
-    Write-MiniSocStatus -Kind INFO -Message "Führe einen einmaligen Collector-Lauf durch..."
-    & $VenvPython scripts/run_windows_collector.py --config $ConfigPath --once
-    if ($LASTEXITCODE -ne 0) {
-        throw "Collector-Testlauf fehlgeschlagen. Prüfe die Ausgabe oben; Autostart wurde nicht eingerichtet."
-    }
-    Write-MiniSocStatus -Kind OK -Message "Collector-Testlauf wurde erfolgreich abgeschlossen."
-} finally {
-    Pop-Location
-}
-
-if (-not $SkipAutostart) {
-    Write-MiniSocStep -Number 7 -Total 7 -Title "AUTOSTART UND DASHBOARD"
-    Write-MiniSocStatus -Kind INFO -Message "Richte Autostart für dieses Windows-Benutzerkonto ein..."
-    $AutostartScript = Join-Path $PSScriptRoot "install_windows_autostart.ps1"
-    & $AutostartScript
-
-    $DashboardReady = $false
-    Write-MiniSocStatus -Kind INFO -Message "Warte auf den Dashboard-Healthcheck..."
-    for ($attempt = 0; $attempt -lt 30; $attempt++) {
-        try {
-            $response = Invoke-WebRequest -Uri "http://127.0.0.1:8501/_stcore/health" -UseBasicParsing -TimeoutSec 2
-            if ($response.StatusCode -eq 200) {
-                $DashboardReady = $true
-                break
-            }
-        } catch {
-            Start-Sleep -Seconds 1
-        }
-    }
-
-    $CollectorReady = $false
-    for ($attempt = 0; $attempt -lt 10; $attempt++) {
-        $collectorTask = Get-ScheduledTask -TaskName "MiniSOC-Collector" -ErrorAction SilentlyContinue
-        if ($null -ne $collectorTask -and $collectorTask.State -eq "Running") {
-            $CollectorReady = $true
-            break
-        }
-        Start-Sleep -Seconds 1
-    }
-
-    if (-not $DashboardReady -or -not $CollectorReady) {
-        Write-MiniSocStatus -Kind FAIL -Message "Collector oder Dashboard wurde nicht erfolgreich gestartet."
-        Write-MiniSocStatus -Kind WARN -Message "Autostart-Aufgaben werden zur Sicherheit wieder entfernt."
-        & (Join-Path $PSScriptRoot "uninstall_windows.ps1")
-        throw "Hintergrund-Smoke-Test fehlgeschlagen. Prüfe die Logs unter %LOCALAPPDATA%\MiniSOC\Runtime."
-    }
-    Write-MiniSocStatus -Kind OK -Message "Dashboard und Collector laufen."
-    Start-Process "http://127.0.0.1:8501"
-} else {
-    Write-MiniSocStep -Number 7 -Total 7 -Title "AUTOSTART ÜBERSPRUNGEN"
-    Write-MiniSocStatus -Kind INFO -Message "Autostart wurde auf Wunsch übersprungen (-SkipAutostart)."
-}
-
-if ($RestrictedMode) {
-    Write-MiniSocComplete -Message "Installation im eingeschränkten Modus erfolgreich."
-    Write-MiniSocStatus -Kind WARN -Message "Einige Windows-Erkennungen sind deaktiviert. Details stehen in config\windows-sources.yaml."
-    Write-MiniSocStatus -Kind WARN -Message "Ohne Security-Kanal fehlen Windows-Login- und Security-Log-Erkennungen."
-} else {
-    Write-MiniSocComplete -Message "Installation und lokale Tests erfolgreich."
-}
-if (-not $SkipAutostart) {
-    Write-MiniSocStatus -Kind OK -Message "Collector und Dashboard starten bei der nächsten Windows-Anmeldung automatisch."
-} else {
-    Write-MiniSocStatus -Kind INFO -Message "Autostart wurde nicht eingerichtet."
-}
-Write-MiniSocStatus -Kind OK -Message "Dashboard: http://127.0.0.1:8501"
-Write-MiniSocStatus -Kind INFO -Message "Stoppen: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop_mini_soc.ps1"
-Write-MiniSocStatus -Kind INFO -Message "Autostart entfernen: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\uninstall_windows.ps1"
-Write-MiniSocStatus -Kind INFO -Message "Hinweis: Der erste Collector-Lauf liest bis zu max_batch_records Events pro Kanal in die lokale SQLite-Datenbank."
-) {
+        if ($choice -match '^[JjYy]$') {
             Write-MiniSocStatus -Kind WARN -Message "Richte den eingeschränkten Modus nur für bestätigte Berechtigungsfehler ein..."
             & $VenvPython scripts/configure_windows_sources.py --config $ConfigPath --disable-unreadable
             if ($LASTEXITCODE -ne 0) {
@@ -289,7 +217,13 @@ if (-not $SkipAutostart) {
     Write-MiniSocStatus -Kind INFO -Message "Autostart wurde auf Wunsch übersprungen (-SkipAutostart)."
 }
 
-Write-MiniSocComplete -Message "Installation und lokale Tests erfolgreich."
+if ($RestrictedMode) {
+    Write-MiniSocComplete -Message "Installation im eingeschränkten Modus erfolgreich."
+    Write-MiniSocStatus -Kind WARN -Message "Einige Windows-Erkennungen sind deaktiviert. Details stehen in config\windows-sources.yaml."
+    Write-MiniSocStatus -Kind WARN -Message "Ohne Security-Kanal fehlen Windows-Login- und Security-Log-Erkennungen."
+} else {
+    Write-MiniSocComplete -Message "Installation und lokale Tests erfolgreich."
+}
 if (-not $SkipAutostart) {
     Write-MiniSocStatus -Kind OK -Message "Collector und Dashboard starten bei der nächsten Windows-Anmeldung automatisch."
 } else {
