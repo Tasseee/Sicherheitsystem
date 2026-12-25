@@ -100,12 +100,11 @@ if (-not (Test-CompatiblePython)) {
         throw "Python Install Manager wurde installiert, aber der Befehl 'pymanager' ist noch nicht verfügbar. Melde dich einmal bei Windows ab und wieder an und starte START_MINISOC.bat erneut."
     }
 
-    Write-Host "Konfiguriere den Python Install Manager..."
-    & $managerCommand.Source install --configure -y
-    if ($LASTEXITCODE -ne 0) {
-        throw "Python Install Manager konnte nicht konfiguriert werden."
-    }
-
+    # The manager configuration checker is optional. This bootstrap uses the
+    # explicit manager command and installs a pinned, CI-tested runtime directly.
+    # Skip the checker before a runtime is available; automatic runtime selection
+    # remains disabled during probing.
+    Write-Host "Überspringe den optionalen Manager-Konfigurationscheck."
     Write-Host "Lade die vom Projekt getestete Python-Version 3.13 herunter und installiere sie..."
     & $managerCommand.Source install -q 3.13
     if ($LASTEXITCODE -ne 0) {
