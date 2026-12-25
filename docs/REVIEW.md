@@ -11,7 +11,7 @@ Stand: integrierter Zielstand. Lokaler Testlauf: **31 passed**.
 - Die Funktion liest nur die letzten N Zeilen; kontinuierliches Tailen fehlt.
 - Datei-Rotation, Truncation und persistente Offsets sind nicht implementiert.
 - PermissionError wird nicht abgefangen.
-- Eine maximale Logzeilenlänge ist nicht festgelegt.
+- Collector und Normalizer wenden eine zentrale Grenze von 65.536 Unicode-Zeichen an; kontinuierliches Tailen fehlt weiterhin.
 
 ### 💡 VORSCHLAG
 - Separaten Tail-Worker mit Offset und Rotationserkennung ergänzen.
@@ -33,7 +33,7 @@ Stand: integrierter Zielstand. Lokaler Testlauf: **31 passed**.
 - Das Jahr eines RFC3164-Zeitstempels wird heuristisch aus dem aktuellen Monat abgeleitet.
 - RFC3164 enthält keine Zeitzone; die Implementierung interpretiert die Werte als UTC.
 - Unparsebare Zeilen werden als unknown-Event mit Host unknown und aktueller Zeit repräsentiert.
-- IP und Port werden aus der Nachricht übernommen, aber nicht semantisch validiert.
+- SSH-IP/Port werden auf gültige IPv4-/IPv6-Adressen bzw. den Bereich 1–65535 geprüft.
 - Benutzernamen mit Leerzeichen werden nicht unterstützt.
 
 ### 💡 VORSCHLAG

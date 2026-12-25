@@ -48,8 +48,8 @@ Diese Kritik bewertet die integrierte Zielstruktur. Konkrete Codebefunde stehen 
 | Logdatei rotiert | Snapshot-Funktion verfolgt Rotation nicht. | Rotation und Offset im Tail-Worker behandeln. |
 | NTP korrigiert die Uhr rückwärts | detected_at kann zeitlich vor älteren Findings liegen. | Ereigniszeit und Erkennungszeit getrennt führen. |
 | Telegram-Token ungültig | send_finding liefert False; keine Zustellhistorie. | Auth-Fehler als Konfigurationsstatus sichtbar machen. |
-| Event ist 10 MB groß | Allgemeine Größenbegrenzung fehlt. | Maximalgröße an der Eingangsgrenze festlegen. |
-| User-Feld enthält Null-Byte | Typprüfung akzeptiert den String; Zeichensatzprofil fehlt. | Steuerzeichen in Identitätsfeldern validieren. |
+| Event ist 10 MB groß | Collector und Normalizer begrenzen einzelne Zeilen auf 65.536 Unicode-Zeichen und markieren Kürzungen. | Grenze gilt vor dem Parser; Speicherbedarf pro physischer Zeile bleibt begrenzt. |
+| User-Feld enthält Null-Byte | Der Normalizer klassifiziert die Identität nicht als gültigen Login. | Steuer-/Format-/Surrogatzeichen in User-/Host-Identitäten führen zu unknown. |
 | Normalizer erhält CRLF | parse_line und read_last_lines entfernen beide Abschlusszeichen. | Gemeinsame Normalisierung beibehalten und testen. |
 | YAML-Regel hat unbekannte Match-Felder | load_rules weist das Feld zurück. | Verhalten beibehalten und Fehler eindeutig melden. |
 | Event hat keine src_ip | Gruppierungsregel überspringt None. | Nicht-IP-Ereignisse nicht in einer gemeinsamen Null-Gruppe sammeln. |
@@ -78,8 +78,8 @@ Diese Kritik bewertet die integrierte Zielstruktur. Konkrete Codebefunde stehen 
 - **...die Log-Datei rotiert?** Der aktuelle Collector-Snapshot verfolgt die Rotation nicht; ein Tail-Worker mit Dateiidentität und Offset ist Folgearbeit.
 - **...die Systemuhr springt?** Eventzeit stammt aus dem Log, detected_at von der Systemuhr; Korrekturen können die Erkennungszeitfolge ändern.
 - **...der Telegram-Token ungültig ist?** Die API weist die Anfrage zurück und send_finding liefert False; Token werden nicht geloggt.
-- **...ein Event 10 MB groß ist?** Eine allgemeine Eingangsgrenze fehlt; die Zeile kann vollständig verarbeitet und gespeichert werden.
-- **...ein User-Feld ein Null-Byte enthält?** Das Schema prüft den Typ, aber nicht alle Steuerzeichen; ein Zeichenprofil ist noch festzulegen.
+- **...ein Event 10 MB groß ist?** Der Collector liest in begrenzten Chunks, verwirft den Rest der physischen Zeile und liefert maximal 65.536 Zeichen mit Kürzungsmarker; der Normalizer wendet dieselbe Grenze an.
+- **...ein User-Feld ein Null-Byte enthält?** Der Normalizer klassifiziert dieses Feld nicht als Login-Identität; das Event wird als unknown repräsentiert.
 - **...der Normalizer auf CRLF trifft?** parse_line entfernt sowohl CR als auch LF.
 
 ## Fazit
