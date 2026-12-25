@@ -195,7 +195,8 @@ def test_late_evidence_updates_yaml_occurrence_without_creating_a_second_one(tmp
         now - timedelta(seconds=59),
         "Failed password for root from 8.8.8.8 port 22 ssh2",
     )
-    log_path.write_bytes(earlier + log_path.read_bytes())
+    with log_path.open("ab") as handle:
+        handle.write(earlier)
     second = poll_once([source])
     assert second["ok"] is True
 
