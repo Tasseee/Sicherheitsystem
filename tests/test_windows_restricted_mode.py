@@ -78,9 +78,11 @@ def test_restricted_mode_does_not_change_config_when_no_permission_error(tmp_pat
     path = _write_config(tmp_path / "windows.yaml")
     original = path.read_text(encoding="utf-8")
 
-    result = disable_unreadable_windows_channels(
-        path,
-        reader=lambda channel, *, after_record_id, limit: [],
-    )
+    with pytest.raises(RuntimeError, match="kein reiner Berechtigungsfehler"):
+        disable_unreadable_windows_channels(
+            path,
+            reader=lambda channel, *, after_record_id, limit: [],
+        )
 
-    assert result["disabled_channels"] == []
+    assert path.read_text(encoding="utf-8") == original
+    assert not list(tmp_path.glob("windows.yaml.backup-*"))
