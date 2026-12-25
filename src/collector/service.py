@@ -15,7 +15,7 @@ from detectors.correlation import (
     CorrelationCapacityError,
     correlate_events,
 )
-from detectors.engine import evaluate_candidates, load_rules
+from detectors.engine import RuleEvaluationCapacityError, evaluate_candidates, load_rules
 from normalizer.schema import Event
 from storage import db, phase9
 from storage.correlation import (
@@ -312,7 +312,11 @@ def poll_once(
             if candidate.occurrence_key not in existing_keys
         ]
         persisted = persist_finding_candidates(candidates)
-    except (CorrelationStorageCapacityError, CorrelationCapacityError) as exc:
+    except (
+        CorrelationStorageCapacityError,
+        CorrelationCapacityError,
+        RuleEvaluationCapacityError,
+    ) as exc:
         for source in sources:
             _audit_source(
                 source,

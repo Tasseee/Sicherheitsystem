@@ -16,6 +16,16 @@ import yaml
 from normalizer.schema import Event, Finding, Severity
 
 logger = logging.getLogger(__name__)
+
+MAX_RULE_FINDING_CANDIDATES = 10_000
+MAX_RULE_EVIDENCE_PER_CANDIDATE = 10_000
+MAX_RULE_EVIDENCE_LINKS_PER_RUN = 1_000_000
+
+
+class RuleEvaluationCapacityError(RuntimeError):
+    """A hard per-run candidate or evidence-link limit was exceeded."""
+
+
 ALLOWED_EVENT_FIELDS = {
     "id", "timestamp", "source", "host", "user", "src_ip", "action", "raw"
 }
@@ -204,6 +214,10 @@ def _rule_candidate(
     evidence_ids = tuple(sorted({item[1].id for item in cluster}))
     if not evidence_ids:
         raise ValueError("rule cluster cannot be empty")
+    if len(evidence_ids) > MAX_RULE_EVIDENCE_PER_CANDIDATE:
+        raise RuleEvaluationCapacityError(
+            f"rule evidence exceeds {MAX_RULE_EVIDENCE_PER_CANDIDATE} links per candidate"
+        )
     # Anchor to the first event in the cluster. As a normal burst grows
     # with later log entries, its logical occurrence keeps the same identity.
     trigger_event_id = cluster[0][1].id
@@ -277,6 +291,7 @@ def evaluate_candidates(
         prepared.append((index, normalized, normalized.to_dict(), event_time))
 
     candidates: list[RuleFindingCandidate] = []
+    total_evidence_links = 0
     covered_by_rule: dict[str, set[int]] = {}
 
     for rule in rules:
@@ -323,13 +338,23 @@ def evaluate_candidates(
             distinct_total = 0
 
             def flush_active() -> None:
-                nonlocal active_start, active_end
+                nonlocal active_start, active_end, total_evidence_links
                 if active_start is None:
                     return
                 cluster = group[active_start:active_end + 1]
-                candidates.append(
-                    _rule_candidate(rule, group_by, group_value, cluster, evaluation_time_utc)
+                candidate = _rule_candidate(
+                    rule, group_by, group_value, cluster, evaluation_time_utc
                 )
+                candidates.append(candidate)
+                total_evidence_links += len(candidate.evidence_event_ids)
+                if len(candidates) > MAX_RULE_FINDING_CANDIDATES:
+                    raise RuleEvaluationCapacityError(
+                        f"YAML finding candidates exceed {MAX_RULE_FINDING_CANDIDATES}"
+                    )
+                if total_evidence_links > MAX_RULE_EVIDENCE_LINKS_PER_RUN:
+                    raise RuleEvaluationCapacityError(
+                        f"YAML evidence links exceed {MAX_RULE_EVIDENCE_LINKS_PER_RUN}"
+                    )
                 rule_coverage.update(item[0] for item in cluster)
                 active_start = None
                 active_end = -1

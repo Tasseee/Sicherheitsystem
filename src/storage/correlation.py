@@ -11,6 +11,9 @@ from normalizer.schema import Finding
 from storage import db
 
 DEFAULT_MAX_EVENTS = 100_000
+MAX_FINDING_CANDIDATES = 10_000
+MAX_EVIDENCE_PER_CANDIDATE = 10_000
+MAX_EVIDENCE_LINKS_PER_RUN = 1_000_000
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -121,6 +124,10 @@ def _candidate_fields(candidate: Any) -> dict[str, Any]:
         raise ValueError("evidence_event_ids must be a sorted unique tuple of IDs")
     if trigger_id not in evidence_ids:
         raise ValueError("evidence_event_ids must include the trigger event")
+    if len(evidence_ids) > MAX_EVIDENCE_PER_CANDIDATE:
+        raise CorrelationStorageCapacityError(
+            f"evidence links per candidate exceed {MAX_EVIDENCE_PER_CANDIDATE}"
+        )
     if finding.event_count != len(evidence_ids):
         raise ValueError("finding.event_count must equal the number of evidence IDs")
 
@@ -153,6 +160,7 @@ def persist_finding_candidates(candidates: Iterable[Any]) -> dict[str, int]:
     transaction as the Finding count and occurrence fingerprint update.
     """
     unique: dict[str, dict[str, Any]] = {}
+    total_evidence_links = 0
     for candidate in candidates:
         item = _candidate_fields(candidate)
         existing = unique.get(item["occurrence_key"])
@@ -167,6 +175,15 @@ def persist_finding_candidates(candidates: Iterable[Any]) -> dict[str, int]:
                 )
             continue
         unique[item["occurrence_key"]] = item
+        total_evidence_links += len(item["evidence_ids"])
+        if len(unique) > MAX_FINDING_CANDIDATES:
+            raise CorrelationStorageCapacityError(
+                f"finding candidates exceed {MAX_FINDING_CANDIDATES}"
+            )
+        if total_evidence_links > MAX_EVIDENCE_LINKS_PER_RUN:
+            raise CorrelationStorageCapacityError(
+                f"evidence links exceed {MAX_EVIDENCE_LINKS_PER_RUN}"
+            )
 
     if not unique:
         return {"created": 0, "updated": 0, "unchanged": 0}
