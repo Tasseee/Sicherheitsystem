@@ -149,3 +149,13 @@ def test_live_system_channel_can_be_queried_on_windows():
     records = query_event_records("System", after_record_id=None, limit=1)
     assert records
     assert records[-1].record_id > 0
+
+
+def test_control_and_format_characters_are_not_used_as_user_identity():
+    _, event = parse_event_xml(
+        _xml(4625, 25, data={"TargetUserName": "ali\u200bce", "IpAddress": "203.0.113.4"}),
+        "Security",
+    )
+    assert event is not None
+    assert event.action == "login_failed"
+    assert event.user is None

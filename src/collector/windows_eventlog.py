@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import uuid
+import unicodedata
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime
@@ -75,11 +76,14 @@ def _data_fields(root: ET.Element) -> dict[str, str]:
 
 
 def _safe_user(value: str | None) -> str | None:
-    if not value or value in {"-", "NULL"} or len(value) > 256:
+    if not isinstance(value, str):
         return None
-    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+    candidate = value.strip()
+    if not candidate or candidate in {"-", "NULL"} or len(candidate) > 256:
         return None
-    return value
+    if any(unicodedata.category(char).startswith("C") for char in candidate):
+        return None
+    return candidate
 
 
 def _safe_ip(value: str | None) -> str | None:
@@ -138,7 +142,7 @@ def parse_event_xml(xml_text: str, channel: str) -> tuple[int, Event | None]:
     host = (computer_node.text or "").strip() if computer_node is not None else ""
     if (
         not host or len(host) > 253
-        or any(ord(char) < 32 or ord(char) == 127 for char in host)
+        or any(unicodedata.category(char).startswith("C") for char in host)
     ):
         host = "unknown"
 

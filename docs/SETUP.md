@@ -77,7 +77,7 @@ Das Dashboard ist aktuell eine lokale read-only Ansicht. Vor Remote-Betrieb muss
 
 ## Echter Collector-Dienst (Phase 9)
 
-Der persistente Collector verarbeitet derzeit Linux-Auth-/Syslog-Dateien. Er liest vollständige Zeilen binär, speichert Byte-Offsets und Dateigenerationen in SQLite und kann nach Neustarts fortsetzen. Er überwacht noch keine Prozesse, Netzwerkverbindungen oder Windows Event Logs.
+Der Linux-Collector verarbeitet Auth-/Syslog-Dateien. Er liest vollständige Zeilen binär, speichert Byte-Offsets und Dateigenerationen in SQLite und kann nach Neustarts fortsetzen. Der separate Windows-Collector ist im folgenden Abschnitt beschrieben.
 
 Konfiguration anlegen:
 
