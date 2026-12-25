@@ -23,7 +23,7 @@ from storage import db, phase9
 from storage.correlation import (
     CorrelationStorageCapacityError,
     get_events_for_correlation,
-    get_finding_occurrence,
+    get_existing_occurrence_keys,
     persist_finding_candidates,
 )
 from collector.cursor import collect_since_cursor, default_rotation_candidates
@@ -299,12 +299,15 @@ def poll_once(
 
         # Determine which occurrences are new before the atomic upsert. Telegram
         # is deliberately opt-in and remains best-effort without a persistent outbox.
+        existing_keys = get_existing_occurrence_keys(
+            candidate.occurrence_key for candidate in candidates
+        )
         new_candidates = [
             candidate for candidate in candidates
-            if get_finding_occurrence(candidate.occurrence_key) is None
+            if candidate.occurrence_key not in existing_keys
         ]
         persisted = persist_finding_candidates(candidates)
-    except CorrelationStorageCapacityError as exc:
+    except (CorrelationStorageCapacityError, CorrelationCapacityError) as exc:
         for source in sources:
             _audit_source(
                 source,
@@ -352,18 +355,22 @@ def poll_once(
     yaml_created = len(new_keys.intersection(yaml_keys))
     temporal_created = len(new_keys.intersection(temporal_keys))
 
+    telegram_sent = 0
+    telegram_failed = 0
     if telegram_alerts and os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"):
         from alerter.telegram import send_finding
 
-        candidate_by_key = {candidate.occurrence_key: candidate for candidate in candidates}
-        for occurrence_key in sorted(new_keys):
-            candidate = candidate_by_key[occurrence_key]
-            sent = send_finding(candidate.finding)
-            for source in sources:
+        for candidate in new_candidates:
+            if send_finding(candidate.finding):
+                telegram_sent += 1
+            else:
+                telegram_failed += 1
+        for source in sources:
+            if telegram_sent or telegram_failed:
                 _audit_source(
                     source,
-                    "telegram_sent" if sent else "telegram_failed",
-                    details={"occurrence_key": occurrence_key},
+                    "telegram_delivery_summary",
+                    details={"sent": telegram_sent, "failed": telegram_failed},
                 )
 
     for source in sources:
@@ -394,6 +401,8 @@ def poll_once(
         "occurrences_created": persisted["created"],
         "occurrences_updated": persisted["updated"],
         "occurrences_unchanged": persisted["unchanged"],
+        "telegram_sent": telegram_sent,
+        "telegram_failed": telegram_failed,
     }
 
 

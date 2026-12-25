@@ -288,3 +288,24 @@ def get_finding_occurrence(occurrence_key: str) -> dict[str, Any] | None:
         ).fetchall()
     result["evidence_event_ids"] = tuple(item["event_id"] for item in links)
     return result
+
+
+def get_existing_occurrence_keys(occurrence_keys: Iterable[str]) -> set[str]:
+    """Fetch existing occurrence keys in bounded SQL batches."""
+    keys = sorted(set(occurrence_keys))
+    if not keys:
+        return set()
+    if any(not isinstance(key, str) or not _SHA256_RE.fullmatch(key) for key in keys):
+        raise ValueError("all occurrence keys must be lowercase SHA-256 digests")
+    found: set[str] = set()
+    # Stay below SQLite's conservative bound-variable limit.
+    with db._get_conn() as connection:
+        for index in range(0, len(keys), 500):
+            batch = keys[index:index + 500]
+            placeholders = ",".join("?" for _ in batch)
+            rows = connection.execute(
+                f"SELECT occurrence_key FROM finding_occurrences WHERE occurrence_key IN ({placeholders})",
+                batch,
+            ).fetchall()
+            found.update(row["occurrence_key"] for row in rows)
+    return found
