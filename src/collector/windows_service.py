@@ -48,11 +48,15 @@ def validate_windows_config(config: Any) -> dict[str, Any]:
         raise ValueError("configuration root must be a mapping")
     allowed = {
         "sources", "poll_interval_seconds", "horizon_seconds",
-        "max_events", "max_batch_records",
+        "max_events", "max_batch_records", "collect_blocked_network_events",
     }
     unknown = set(config).difference(allowed)
     if unknown:
         raise ValueError(f"unknown configuration keys: {', '.join(sorted(unknown))}")
+    collect_blocked_network_events = config.get("collect_blocked_network_events", False)
+    if not isinstance(collect_blocked_network_events, bool):
+        raise ValueError("collect_blocked_network_events must be a boolean")
+
     raw_sources = config.get("sources")
     if not isinstance(raw_sources, list) or not raw_sources:
         raise ValueError("configuration must contain a non-empty sources list")
@@ -82,6 +86,10 @@ def validate_windows_config(config: Any) -> dict[str, Any]:
             sources.append({"source_id": source_id, "channel": channel})
     if not sources:
         raise ValueError("at least one Windows Event Log source must be enabled")
+    if collect_blocked_network_events and not any(
+        source["channel"] == "Security" for source in sources
+    ):
+        raise ValueError("blocked network events require an enabled Security channel")
 
     poll_interval = _positive_int(
         config.get("poll_interval_seconds", DEFAULT_POLL_INTERVAL),
@@ -105,6 +113,7 @@ def validate_windows_config(config: Any) -> dict[str, Any]:
         "horizon_seconds": horizon,
         "max_events": max_events,
         "max_batch_records": batch,
+        "collect_blocked_network_events": collect_blocked_network_events,
     }
 
 
@@ -128,6 +137,7 @@ def _poll_source(
     *,
     max_batch_records: int,
     reader: Callable[..., list],
+    collect_blocked_network_events: bool = False,
 ) -> dict[str, Any]:
     source_id = source["source_id"]
     channel = source["channel"]
@@ -172,7 +182,10 @@ def _poll_source(
     )
     prepared = []
     for record in records:
-        parsed_record_id, event = parse_event_xml(record.xml, channel)
+        parsed_record_id, event = parse_event_xml(
+            record.xml, channel,
+            include_blocked_network_events=collect_blocked_network_events,
+        )
         if parsed_record_id != record.record_id:
             raise WindowsEventLogError("Windows XML RecordID did not match query result")
         prepared.append((record.record_id, event))
@@ -235,6 +248,7 @@ def poll_once(
     horizon_seconds: int = DEFAULT_HORIZON_SECONDS,
     max_events: int = DEFAULT_MAX_EVENTS,
     max_batch_records: int = 100,
+    collect_blocked_network_events: bool = False,
     reader: Callable[..., list] | None = None,
 ) -> dict[str, Any]:
     """Collect every configured channel, then run only Windows-scoped YAML rules."""
@@ -247,6 +261,12 @@ def poll_once(
     _positive_int(horizon_seconds, "horizon_seconds", minimum=60, maximum=86400)
     _positive_int(max_events, "max_events", maximum=DEFAULT_MAX_EVENTS)
     _positive_int(max_batch_records, "max_batch_records", maximum=MAX_BATCH_RECORDS)
+    if not isinstance(collect_blocked_network_events, bool):
+        raise ValueError("collect_blocked_network_events must be a boolean")
+    if collect_blocked_network_events and not any(
+        source.get("channel") == "Security" for source in sources
+    ):
+        raise ValueError("blocked network events require an enabled Security channel")
     read = reader or query_event_records
     db.init_db()
     source_results: list[dict[str, Any]] = []
@@ -255,7 +275,8 @@ def poll_once(
     for source in sorted(sources, key=lambda item: item["source_id"]):
         try:
             result = _poll_source(
-                source, max_batch_records=max_batch_records, reader=read
+                source, max_batch_records=max_batch_records, reader=read,
+                collect_blocked_network_events=collect_blocked_network_events,
             )
             source_results.append(result)
         except Exception as exc:
@@ -353,6 +374,7 @@ def run_forever(config_path: str | Path = DEFAULT_CONFIG) -> None:
                 horizon_seconds=config["horizon_seconds"],
                 max_events=config["max_events"],
                 max_batch_records=config["max_batch_records"],
+                collect_blocked_network_events=config["collect_blocked_network_events"],
             )
             if result["ok"]:
                 LOGGER.info(
@@ -392,6 +414,7 @@ def main(argv: list[str] | None = None) -> int:
                 horizon_seconds=config["horizon_seconds"],
                 max_events=config["max_events"],
                 max_batch_records=config["max_batch_records"],
+                collect_blocked_network_events=config["collect_blocked_network_events"],
             )
             print(yaml.safe_dump(result, allow_unicode=True, sort_keys=False))
             return 0 if result["ok"] else 1

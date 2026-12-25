@@ -256,3 +256,80 @@ def test_powershell_query_batch_is_capped():
         runner=fake_runner,
     )
     assert "/c:20" in captured["command"]
+
+
+
+def test_blocked_connection_event_is_ignored_by_default():
+    _, event = parse_event_xml(
+        _xml(5157, 40, data={
+            "ProcessID": "4556",
+            "Application": r"\device\harddiskvolume2\documents\listener.exe",
+            "Direction": "%%14592",
+            "SourceAddress": "10.0.0.10",
+            "SourcePort": "3333",
+            "DestAddress": "10.0.0.100",
+            "DestPort": "49218",
+            "Protocol": "6",
+            "FilterRTID": "110398",
+        }),
+        "Security",
+    )
+    assert event is None
+
+
+def test_blocked_connection_event_requires_opt_in_and_stores_minimal_metadata():
+    data = {
+        "ProcessID": "4556",
+        "Application": r"\device\harddiskvolume2\documents\listener.exe",
+        "Direction": "Outbound",
+        "SourceAddress": "10.0.0.10",
+        "SourcePort": "3333",
+        "DestAddress": "10.0.0.100",
+        "DestPort": "49218",
+        "Protocol": "6",
+        "FilterRTID": "110398",
+    }
+    _, event = parse_event_xml(
+        _xml(5157, 41, data=data),
+        "Security",
+        include_blocked_network_events=True,
+    )
+    assert event is not None
+    assert event.source == "windows_security"
+    assert event.action == "network_connection_blocked"
+    assert event.src_ip == "10.0.0.10"
+    assert "Direction=Outbound" in event.raw
+    assert "Protocol=TCP" in event.raw
+    assert "Application=listener.exe" in event.raw
+    assert "Source=10.0.0.10:3333" in event.raw
+    assert "Destination=10.0.0.100:49218" in event.raw
+    assert "harddiskvolume2" not in event.raw
+    assert "ProcessID" not in event.raw
+    assert "FilterRTID" not in event.raw
+
+
+def test_blocked_connection_event_rejects_non_boolean_opt_in():
+    with pytest.raises(ValueError, match="must be a boolean"):
+        parse_event_xml(
+            _xml(5157, 42, data={"Protocol": "6"}),
+            "Security",
+            include_blocked_network_events=1,
+        )
+
+
+
+def test_successful_connection_event_is_never_collected():
+    _, event = parse_event_xml(
+        _xml(5156, 43, data={
+            "Application": r"C:\Windows\System32\example.exe",
+            "Direction": "Outbound",
+            "SourceAddress": "192.0.2.10",
+            "SourcePort": "54000",
+            "DestAddress": "198.51.100.20",
+            "DestPort": "443",
+            "Protocol": "6",
+        }),
+        "Security",
+        include_blocked_network_events=True,
+    )
+    assert event is None

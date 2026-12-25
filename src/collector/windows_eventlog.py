@@ -37,7 +37,7 @@ _CHANNEL_SOURCES = {
     "PowerShellCore/Operational": "windows_powershell",
 }
 _SUPPORTED_IDS = {
-    "Security": {4624, 4625, 4720, 1102, 4688, 4697},
+    "Security": {4624, 4625, 4720, 1102, 4688, 4697, 5157},
     "System": {104, 7045},
     "Microsoft-Windows-PowerShell/Operational": {4104},
     "PowerShellCore/Operational": {4104},
@@ -49,6 +49,7 @@ _ACTIONS = {
     ("Security", 1102): EventAction.UNKNOWN.value,
     ("Security", 4688): EventAction.PROCESS_START.value,
     ("Security", 4697): EventAction.SERVICE_INSTALLED.value,
+    ("Security", 5157): EventAction.NETWORK_CONNECTION_BLOCKED.value,
     ("System", 104): EventAction.UNKNOWN.value,
     ("System", 7045): EventAction.SERVICE_INSTALLED.value,
     ("Microsoft-Windows-PowerShell/Operational", 4104): EventAction.POWERSHELL_SCRIPT_BLOCK.value,
@@ -129,6 +130,14 @@ def _safe_number(value: str | None) -> str | None:
     return candidate if candidate is not None and candidate.isdigit() else None
 
 
+def _safe_port(value: str | None) -> str | None:
+    candidate = _safe_number(value)
+    if candidate is None:
+        return None
+    port = int(candidate)
+    return candidate if 0 <= port <= 65535 else None
+
+
 def _safe_ip(value: str | None) -> str | None:
     if not value or value in {"-", "::", "0.0.0.0"}:
         return None
@@ -138,12 +147,19 @@ def _safe_ip(value: str | None) -> str | None:
         return None
 
 
-def parse_event_xml(xml_text: str, channel: str) -> tuple[int, Event | None]:
+def parse_event_xml(
+    xml_text: str,
+    channel: str,
+    *,
+    include_blocked_network_events: bool = False,
+) -> tuple[int, Event | None]:
     """Parse one Windows Event XML document into the unchanged shared Event contract.
 
     Unmapped event IDs return None but are still consumed by the caller's cursor.
     """
     validate_channel(channel)
+    if not isinstance(include_blocked_network_events, bool):
+        raise ValueError("include_blocked_network_events must be a boolean")
     if not isinstance(xml_text, str):
         raise TypeError("xml_text must be a string")
     if not xml_text or len(xml_text.encode("utf-8", errors="replace")) > MAX_XML_OUTPUT_BYTES:
@@ -170,6 +186,8 @@ def parse_event_xml(xml_text: str, channel: str) -> tuple[int, Event | None]:
         raise WindowsEventLogError("Windows EventRecordID must be positive")
 
     if numeric_event_id not in _SUPPORTED_IDS[channel]:
+        return record_id, None
+    if numeric_event_id == 5157 and not include_blocked_network_events:
         return record_id, None
 
     system_time = time_node.attrib.get("SystemTime")
@@ -229,6 +247,29 @@ def parse_event_xml(xml_text: str, channel: str) -> tuple[int, Event | None]:
             f"EventID=4104; ScriptBlockId={script_block_id}; "
             f"Fragment={message_number}/{message_total}; ScriptChars={len(script_text)}"
         )
+    elif numeric_event_id == 5157:
+        direction = _safe_text(data.get("Direction"), max_length=32) or "unknown"
+        application = _safe_process_basename(data.get("Application")) or "unknown"
+        source_address = _safe_ip(data.get("SourceAddress"))
+        destination_address = _safe_ip(data.get("DestAddress"))
+        source_port = _safe_port(data.get("SourcePort")) or "?"
+        destination_port = _safe_port(data.get("DestPort")) or "?"
+        protocol_value = _safe_number(data.get("Protocol")) or "unknown"
+        protocol = {"1": "ICMP", "6": "TCP", "17": "UDP"}.get(
+            protocol_value, protocol_value
+        )
+        source_address_text = source_address if source_address is not None else "unknown"
+        destination_address_text = (
+            destination_address if destination_address is not None else "unknown"
+        )
+        # Store endpoint metadata and executable basename only, never the full path or PID.
+        raw = (
+            f"EventID=5157; Direction={direction}; Protocol={protocol}; "
+            f"Application={application}; "
+            f"Source={source_address_text}:{source_port}; "
+            f"Destination={destination_address_text}:{destination_port}"
+        )
+        src_ip = source_address
 
     if len(raw) > MAX_LOG_LINE_LENGTH:
         raw = raw[: MAX_LOG_LINE_LENGTH - len(_TRUNCATION_MARKER)] + _TRUNCATION_MARKER

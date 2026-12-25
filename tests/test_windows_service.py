@@ -37,6 +37,7 @@ def test_windows_config_validation_and_defaults():
     })
     assert config["poll_interval_seconds"] == 10
     assert config["max_batch_records"] == 100
+    assert config["collect_blocked_network_events"] is False
     assert config["sources"] == [_source()]
 
     with pytest.raises(ValueError, match="duplicate source_id"):
@@ -261,3 +262,58 @@ def test_powershell_channel_is_allowed_but_remains_opt_in(tmp_db):
         ]
     })
     assert config["sources"] == [_source()]
+
+
+
+def test_blocked_network_events_are_opt_in_and_require_security_source():
+    defaults = validate_windows_config({
+        "sources": [{"source_id": "security-main", "channel": "Security"}]
+    })
+    assert defaults["collect_blocked_network_events"] is False
+
+    enabled = validate_windows_config({
+        "collect_blocked_network_events": True,
+        "sources": [{"source_id": "security-main", "channel": "Security"}],
+    })
+    assert enabled["collect_blocked_network_events"] is True
+
+    with pytest.raises(ValueError, match="require an enabled Security"):
+        validate_windows_config({
+            "collect_blocked_network_events": True,
+            "sources": [{"source_id": "system-main", "channel": "System"}],
+        })
+    with pytest.raises(ValueError, match="must be a boolean"):
+        validate_windows_config({
+            "collect_blocked_network_events": "yes",
+            "sources": [_source()],
+        })
+
+
+def test_blocked_connection_event_is_persisted_only_with_explicit_opt_in(tmp_db):
+    from tests.test_windows_eventlog import _xml as event_xml
+    record = WindowsEventRecord(
+        70,
+        event_xml(5157, 70, data={
+            "Application": r"\device\harddiskvolume2\Windows\System32\example.exe",
+            "Direction": "Outbound",
+            "SourceAddress": "192.0.2.10",
+            "SourcePort": "54000",
+            "DestAddress": "198.51.100.20",
+            "DestPort": "443",
+            "Protocol": "6",
+            "ProcessID": "1234",
+        }, timestamp=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")),
+    )
+
+    result = poll_once(
+        [_source()],
+        collect_blocked_network_events=True,
+        reader=lambda channel, *, after_record_id, limit: [record] if after_record_id is None else [],
+    )
+    assert result["ok"] is True
+    assert result["source_results"][0]["events_inserted"] == 1
+    stored = db.get_recent_events(10)
+    assert len(stored) == 1
+    assert stored[0]["action"] == "network_connection_blocked"
+    assert "example.exe" in stored[0]["raw"]
+    assert "harddiskvolume2" not in stored[0]["raw"]

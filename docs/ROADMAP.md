@@ -10,7 +10,7 @@ Collector → Normalizer → Storage → Detectors → Alerter
                                   Dashboard
 ```
 
-Der produktive Datenpfad verarbeitet konfigurierte Linux-Auth-/Syslog-Dateien und Windows Security-/System-Ereignisprotokolle sowie optional PowerShell Operational. Windows-Prozessstarts, neue Dienste und PowerShell-Script-Block-Metadaten sind ergänzt; Netzwerk- und Datei-Telemetrie fehlen weiterhin. Das Projekt ist noch kein vollständiger PC-/Endpoint-Monitor.
+Der produktive Datenpfad verarbeitet konfigurierte Linux-Auth-/Syslog-Dateien und Windows Security-/System-Ereignisprotokolle sowie optional PowerShell Operational und optional blockierte Netzwerkverbindungen über Event 5157. Erfolgreiche Verbindungen und Datei-Telemetrie fehlen weiterhin. Das Projekt ist noch kein vollständiger PC-/Endpoint-Monitor.
 
 ## Phasen
 
@@ -26,7 +26,7 @@ Der produktive Datenpfad verarbeitet konfigurierte Linux-Auth-/Syslog-Dateien un
 | 7 | Regelpaket | Zehn defensive Regeln mit positiven und negativen Regressionstests | Projektleitung | 🟢 Abgeschlossen |
 | 8 | Anomalie-Erkennung | Host-spezifischer Isolation Forest mit getrennter Baseline, Qualitäts-Gates und erklärbaren Scores | DS-B | 🟢 Abgeschlossen |
 | 9 | Dauerhafte Linux-Auth-Pipeline und zeitliche Korrelation | Persistenter Cursor, Rotation/Replay, Multi-Source-Polling, YAML- und Zeitkorrelation, idempotente Finding-Evidenz | Projektleitung | 🟢 Abgeschlossen |
-| 10 | PC-/Endpoint-Telemetrie | Windows Security-/System-Eventlog mit Prozessstarts, Dienstinstallationen und optionalen PowerShell-Metadaten; anschließend Netzwerk- und Datei-Telemetrie | Projektleitung + DS-A | 🟡 In Arbeit |
+| 10 | PC-/Endpoint-Telemetrie | Windows Security-/System-Eventlog mit Prozessstarts, Dienstinstallationen, optionalen PowerShell-Metadaten und opt-in blockierten Verbindungen; anschließend vollständige Netzwerk- und Datei-Telemetrie | Projektleitung + DS-A | 🟡 In Arbeit |
 
 ## Aktueller Abnahmestand
 
@@ -46,7 +46,7 @@ Der produktive Datenpfad verarbeitet konfigurierte Linux-Auth-/Syslog-Dateien un
 ## Querschnittsarbeit und Betriebsgrenzen
 
 1. **Collector-Dauerbetrieb:** Der neue Poll-Dienst kann Linux-Auth-Logs fortlaufend per Polling verarbeiten. Er muss als separater Prozess gestartet werden; das Dashboard startet ihn nicht. Ein systemd-/Windows-Service-Paket ist noch nicht enthalten.
-2. **Unterstützte Quellen:** Der Linux-Dienst liest konfigurierte Auth-/Syslog-Dateien. Der separate Windows-Dienst liest `Security` und `System` über `wevtutil`, mit persistentem `EventRecordID`-Cursor. Windows-Prozess-, Netzwerk- und Datei-Telemetrie, macOS Unified Logging sowie journald/auditd sind noch nicht integriert.
+2. **Unterstützte Quellen:** Der Linux-Dienst liest konfigurierte Auth-/Syslog-Dateien. Der separate Windows-Dienst liest `Security` und `System` über `wevtutil`, mit persistentem `EventRecordID`-Cursor. Windows-Prozessstarts und opt-in blockierte Verbindungen sind teilweise integriert; vollständige Netzwerk- und Datei-Telemetrie, macOS Unified Logging sowie journald/auditd sind noch nicht integriert.
 3. **Copytruncate:** Ein Copytruncate-Fall, der Dateiidentität, Größe und geprüften Checkpoint unverändert erscheinen lässt, bleibt technisch nicht zuverlässig erkennbar. Diese Grenze ist dokumentiert.
 4. **SQLite-Parallelität:** Der MVP erwartet einen aktiven Ingestion-Worker pro `source_id`. Cursor-CAS und `BEGIN IMMEDIATE` verhindern partielle/konkurrierende Cursor-Commits; es gibt aber keinen globalen verteilten Worker-Lease-Manager.
 5. **Alert-Outbox:** Telegram ist explizit opt-in und best-effort. Ohne persistente Outbox gibt es keine Exactly-once-Zustellung und bei einem Prozessabbruch zwischen DB-Commit und Versand kann eine Benachrichtigung verloren gehen.

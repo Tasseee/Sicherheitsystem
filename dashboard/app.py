@@ -209,6 +209,7 @@ ACTIONS = {
     "powershell_process_start": "⚡ PowerShell gestartet",
     "powershell_script_block": "📜 PowerShell-Script-Block",
     "service_installed": "🧩 Dienst installiert",
+    "network_connection_blocked": "🧱 Verbindung blockiert",
     "unknown": "❔ Unbekanntes Event",
 }
 WHY = {
@@ -220,6 +221,7 @@ WHY = {
     "powershell_process_start": "Ein gestarteter PowerShell-Prozess ist allein kein Beweis für schädliche Aktivität.",
     "powershell_script_block": "Script-Block-Ereignisse zeigen PowerShell-Aktivität; der gespeicherte Event enthält bewusst keinen Skriptinhalt.",
     "service_installed": "Neue Dienste können legitime Installationen sein, sollten bei unerwartetem Auftreten aber geprüft werden.",
+    "network_connection_blocked": "Windows hat eine Verbindung blockiert. Das kann normal sein; prüfe Ziel, Richtung und Programm nur im Kontext.",
 }
 TITLES = {
     "ssh_bruteforce": "SSH-Passwortraten",
@@ -329,6 +331,7 @@ def overview_page(events: list[dict], findings: list[dict]) -> None:
         ("Prozessstarts", actions["process_start"] + actions["powershell_process_start"], "#56c5f5"),
         ("Dienstinstallationen", actions["service_installed"], "#fb9664"),
         ("PowerShell-Blöcke", actions["powershell_script_block"], "#b6a2ff"),
+        ("Blockierte Verbindungen", actions["network_connection_blocked"], "#fbbf5a"),
         ("sudo-Aktivitäten", actions["sudo_command"], "#b6a2ff"),
     ])
     st.markdown(
@@ -371,7 +374,7 @@ def overview_page(events: list[dict], findings: list[dict]) -> None:
             for key in (
                 "login_failed", "login_success", "sudo_command", "user_added",
                 "process_start", "powershell_process_start", "powershell_script_block",
-                "service_installed", "unknown",
+                "service_installed", "network_connection_blocked", "unknown",
             )
             if actions[key]
         ]

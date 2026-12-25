@@ -1,6 +1,6 @@
 # Mini-SOC – Interface-Vertrag
 
-Version: 1.2 – additive Windows-Telemetrie-Action-Werte; umgesetzt durch src/normalizer/schema.py.
+Version: 1.3 – additive Windows-Action für opt-in Blocked-Connection-Events; umgesetzt durch src/normalizer/schema.py.
 
 ## Event-Schema
 
@@ -46,9 +46,10 @@ EventAction erlaubt exakt:
 - powershell_process_start
 - powershell_script_block
 - service_installed
+- network_connection_blocked
 - unknown
 
-Für Windows-Prozess-, PowerShell- und Dienst-Ereignisse enthält das Feld **raw** bewusst nur reduzierte Metadaten. CommandLine, ImagePath und ScriptBlockText werden nicht persistiert, da sie Tokens, Skriptinhalte oder personenbezogene Daten enthalten können.
+Für Windows-Prozess-, PowerShell- und Dienst-Ereignisse enthält das Feld **raw** bewusst nur reduzierte Metadaten. CommandLine, ImagePath und ScriptBlockText werden nicht persistiert, da sie Tokens, Skriptinhalte oder personenbezogene Daten enthalten können. Für das optionale Event 5157 werden nur Programm-Basisname, Richtung, Protokoll und Endpunkte persistiert; vollständiger Programmpfad, Prozess-ID und Filterdetails bleiben außen vor.
 
 Interne Parserergebnisse werden vor der Ausgabe auf diese Werte abgebildet. invalid_user ist kein kanonischer Action-Wert.
 
