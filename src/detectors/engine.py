@@ -1,9 +1,12 @@
 """Validierende YAML-Regelengine mit gruppierten und korrelierten Zeitfenstern."""
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import json
 import logging
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
@@ -13,6 +16,16 @@ import yaml
 from normalizer.schema import Event, Finding, Severity
 
 logger = logging.getLogger(__name__)
+
+MAX_RULE_FINDING_CANDIDATES = 10_000
+MAX_RULE_EVIDENCE_PER_CANDIDATE = 10_000
+MAX_RULE_EVIDENCE_LINKS_PER_RUN = 1_000_000
+
+
+class RuleEvaluationCapacityError(RuntimeError):
+    """A hard per-run candidate or evidence-link limit was exceeded."""
+
+
 ALLOWED_EVENT_FIELDS = {
     "id", "timestamp", "source", "host", "user", "src_ip", "action", "raw"
 }
@@ -21,6 +34,16 @@ ALLOWED_RULE_FIELDS = {
     "window_seconds", "group_by", "ip_scope", "distinct_by", "min_distinct",
     "suppress_if_matched_by",
 }
+
+@dataclass(frozen=True)
+class RuleFindingCandidate:
+    """Ein YAML-Finding mit stabiler Occurrence- und Evidenzidentität."""
+
+    finding: Finding
+    occurrence_key: str
+    evidence_event_ids: tuple[str, ...]
+    evidence_fingerprint: str
+    trigger_event_id: str
 
 
 def load_rules(path: str | Path) -> list[dict]:
@@ -158,10 +181,20 @@ def _is_global_ip(value: str | None) -> bool:
         return False
 
 
-def _finding(rule: dict, event_count: int) -> Finding:
+def _finding(
+    rule: dict,
+    event_count: int,
+    detected_at: datetime | None = None,
+) -> Finding:
+    if detected_at is None:
+        detected_value = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    else:
+        if detected_at.tzinfo is None or detected_at.utcoffset() is None:
+            raise ValueError("detected_at must be timezone-aware")
+        detected_value = detected_at.astimezone(timezone.utc).isoformat()
     finding = Finding(
         rule_id=rule["id"],
-        detected_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        detected_at=detected_value,
         severity=rule["severity"],
         description=rule["description"],
         event_count=event_count,
@@ -170,7 +203,57 @@ def _finding(rule: dict, event_count: int) -> Finding:
     return finding
 
 
-def evaluate(events: Iterable[Event], rules: list[dict]) -> list[Finding]:
+def _rule_candidate(
+    rule: dict,
+    group_by: str | None,
+    group_value: str,
+    cluster: list[tuple[int, Event, dict, datetime]],
+    detected_at: datetime | None,
+) -> RuleFindingCandidate:
+    """Creates a stable candidate anchored to the first event in a cluster."""
+    evidence_ids = tuple(sorted({item[1].id for item in cluster}))
+    if not evidence_ids:
+        raise ValueError("rule cluster cannot be empty")
+    if len(evidence_ids) > MAX_RULE_EVIDENCE_PER_CANDIDATE:
+        raise RuleEvaluationCapacityError(
+            f"rule evidence exceeds {MAX_RULE_EVIDENCE_PER_CANDIDATE} links per candidate"
+        )
+    # Anchor to the first event in the cluster. As a normal burst grows
+    # with later log entries, its logical occurrence keeps the same identity.
+    trigger_event_id = cluster[0][1].id
+    fingerprint_payload = json.dumps(
+        evidence_ids, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False,
+    ).encode("utf-8")
+    evidence_fingerprint = hashlib.sha256(fingerprint_payload).hexdigest()
+    occurrence_payload = {
+        "format_version": 1,
+        "namespace": "yaml-rule",
+        "rule_id": rule["id"],
+        "group_by": group_by or "_all",
+        "group_value": group_value,
+        "anchor_event_id": trigger_event_id,
+    }
+    occurrence_bytes = json.dumps(
+        occurrence_payload, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False,
+    ).encode("utf-8")
+    occurrence_key = hashlib.sha256(occurrence_bytes).hexdigest()
+    finding = _finding(rule, len(evidence_ids), detected_at)
+    return RuleFindingCandidate(
+        finding=finding,
+        occurrence_key=occurrence_key,
+        evidence_event_ids=evidence_ids,
+        evidence_fingerprint=evidence_fingerprint,
+        trigger_event_id=trigger_event_id,
+    )
+
+
+def evaluate_candidates(
+    events: Iterable[Event],
+    rules: list[dict],
+    evaluation_time_utc: datetime | None = None,
+) -> list[RuleFindingCandidate]:
     """Wendet Regeln an und fasst überlappende Fenster pro Gruppe zusammen.
 
     Events mit ungültigem Zeitstempel werden mit einer knappen Warnung
@@ -179,6 +262,11 @@ def evaluate(events: Iterable[Event], rules: list[dict]) -> list[Finding]:
     Die Deduplizierung gilt nur innerhalb dieses Aufrufs; persistente Idempotenz
     benötigt später einen Scheduler-/Storage-Cursor.
     """
+    if evaluation_time_utc is not None and (
+        evaluation_time_utc.tzinfo is None or evaluation_time_utc.utcoffset() is None
+    ):
+        raise ValueError("evaluation_time_utc must be timezone-aware")
+
     prepared: list[tuple[int, Event, dict, datetime]] = []
     seen_event_ids: set[str] = set()
     for index, event in enumerate(events):
@@ -202,7 +290,8 @@ def evaluate(events: Iterable[Event], rules: list[dict]) -> list[Finding]:
         seen_event_ids.add(normalized.id)
         prepared.append((index, normalized, normalized.to_dict(), event_time))
 
-    findings: list[Finding] = []
+    candidates: list[RuleFindingCandidate] = []
+    total_evidence_links = 0
     covered_by_rule: dict[str, set[int]] = {}
 
     for rule in rules:
@@ -240,7 +329,7 @@ def evaluate(events: Iterable[Event], rules: list[dict]) -> list[Finding]:
         threshold = rule.get("threshold", 1)
         min_distinct = rule.get("min_distinct", 0)
 
-        for group in groups.values():
+        for group_value, group in groups.items():
             group.sort(key=lambda item: (item[3], item[0]))
             left = 0
             active_start: int | None = None
@@ -249,11 +338,23 @@ def evaluate(events: Iterable[Event], rules: list[dict]) -> list[Finding]:
             distinct_total = 0
 
             def flush_active() -> None:
-                nonlocal active_start, active_end
+                nonlocal active_start, active_end, total_evidence_links
                 if active_start is None:
                     return
                 cluster = group[active_start:active_end + 1]
-                findings.append(_finding(rule, len(cluster)))
+                candidate = _rule_candidate(
+                    rule, group_by, group_value, cluster, evaluation_time_utc
+                )
+                candidates.append(candidate)
+                total_evidence_links += len(candidate.evidence_event_ids)
+                if len(candidates) > MAX_RULE_FINDING_CANDIDATES:
+                    raise RuleEvaluationCapacityError(
+                        f"YAML finding candidates exceed {MAX_RULE_FINDING_CANDIDATES}"
+                    )
+                if total_evidence_links > MAX_RULE_EVIDENCE_LINKS_PER_RUN:
+                    raise RuleEvaluationCapacityError(
+                        f"YAML evidence links exceed {MAX_RULE_EVIDENCE_LINKS_PER_RUN}"
+                    )
                 rule_coverage.update(item[0] for item in cluster)
                 active_start = None
                 active_end = -1
@@ -290,4 +391,9 @@ def evaluate(events: Iterable[Event], rules: list[dict]) -> list[Finding]:
 
         covered_by_rule[rule["id"]] = rule_coverage
 
-    return findings
+    return candidates
+
+
+def evaluate(events: Iterable[Event], rules: list[dict]) -> list[Finding]:
+    """Compatibility API: evaluate YAML rules and return only public Findings."""
+    return [candidate.finding for candidate in evaluate_candidates(events, rules)]

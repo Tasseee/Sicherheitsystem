@@ -445,3 +445,30 @@ def get_audit_entries(source_id: str) -> list[dict[str, Any]]:
         item["details"] = json.loads(item.pop("details_json"))
         results.append(item)
     return results
+
+
+def get_log_sources() -> list[dict[str, Any]]:
+    """Return all configured sources in stable source_id order."""
+    with db._get_conn() as connection:
+        rows = connection.execute(
+            "SELECT * FROM log_sources ORDER BY source_id"
+        ).fetchall()
+    return [_decode_source(row) for row in rows]  # type: ignore[misc]
+
+
+def get_recent_audit_entries(limit: int = 50) -> list[dict[str, Any]]:
+    """Return a bounded newest-first view of collector and correlation activity."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+        raise ValueError("limit must be between 1 and 1000")
+    with db._get_conn() as connection:
+        rows = connection.execute(
+            """SELECT * FROM ingestion_audit
+               ORDER BY id DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["details"] = json.loads(item.pop("details_json"))
+        result.append(item)
+    return result

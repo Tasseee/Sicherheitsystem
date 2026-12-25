@@ -17,3 +17,6 @@ venv/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Local log source configuration
+config/sources.yaml

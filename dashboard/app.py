@@ -5,22 +5,22 @@ import hashlib
 import os
 import sys
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
-from uuid import uuid4
 
 import pandas as pd
 import streamlit as st
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from detectors.engine import evaluate, load_rules  # noqa: E402
-from normalizer.schema import Event  # noqa: E402
+from detectors.engine import load_rules  # noqa: E402
 from storage.db import get_recent_events, get_recent_findings, init_db  # noqa: E402
+from storage.phase9 import get_generation, get_log_sources, get_recent_audit_entries  # noqa: E402
 
 MAX_EVENTS = 500
 MAX_FINDINGS = 200
@@ -304,67 +304,6 @@ def _utc_hour(timestamp: str) -> datetime | None:
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         return None
     return parsed.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
-
-
-def build_demo_events() -> list[Event]:
-    """Build short-lived synthetic events for an in-memory product tour.
-
-    These records are never inserted into SQLite. They are intentionally
-    marked as demo data and use documentation-only IP ranges.
-    """
-    now = datetime.now(timezone.utc).replace(microsecond=0)
-    records: list[tuple[int, str, str | None, str | None, str]] = []
-
-    for seconds_before in (55, 45, 35, 25, 15):
-        records.append((
-            seconds_before,
-            "login_failed",
-            "root",
-            "203.0.113.42",
-            "DEMO: Failed password for root from 203.0.113.42 port 22 ssh2",
-        ))
-    records.append((
-        8,
-        "login_success",
-        "root",
-        "203.0.113.42",
-        "DEMO: Accepted password for root from 203.0.113.42 port 22 ssh2",
-    ))
-
-    for seconds_before in (250, 220, 190, 160, 130):
-        records.append((
-            seconds_before,
-            "sudo_command",
-            "admin",
-            None,
-            "DEMO: admin executed a routine sudo command",
-        ))
-
-    for index, seconds_before in enumerate((420, 390, 360), start=1):
-        records.append((
-            seconds_before,
-            "user_added",
-            f"demo-user-{index}",
-            None,
-            f"DEMO: new user demo-user-{index} created",
-        ))
-
-    events: list[Event] = []
-    for seconds_before, action, user, src_ip, raw in records:
-        event = Event(
-            id=str(uuid4()),
-            timestamp=(now - timedelta(seconds=seconds_before)).isoformat(),
-            source="demo",
-            host="demo-workstation",
-            user=user,
-            src_ip=src_ip,
-            action=action,
-            raw=raw,
-        )
-        event.validate()
-        events.append(event)
-
-    return sorted(events, key=lambda event: event.timestamp, reverse=True)
 
 
 def overview_page(events: list[dict], findings: list[dict]) -> None:
@@ -657,7 +596,14 @@ def _status_card(title: str, status: str, description: str, color: str) -> None:
     )
 
 
-def status_page(loaded_at: str, events: list[dict], findings: list[dict], rule_count: int) -> None:
+def status_page(
+    loaded_at: str,
+    events: list[dict],
+    findings: list[dict],
+    rule_count: int,
+    log_sources: list[dict],
+    audit_entries: list[dict],
+) -> None:
     st.markdown(
         '<div class="muted-note">🩺 Diese Seite zeigt, was in diesem Dashboard-Lauf '
         'erfolgreich abgefragt wurde und welche Module im Projekt vorhanden sind. '
@@ -674,29 +620,92 @@ def status_page(loaded_at: str, events: list[dict], findings: list[dict], rule_c
     left, right = st.columns(2)
     with left:
         _status_card("SQLite Storage", "Abfrage erfolgreich", "Events und Findings wurden aus der lokalen Datenbank gelesen.", "#4adea0")
-        _status_card("Collector", "Snapshot-Modul vorhanden", "Liest derzeit die letzten N Zeilen; der kontinuierliche Betrieb ist noch nicht integriert.", "#fbbf5a")
+        _status_card("Collector", "Cursor-Dienst verfügbar", "Liest vollständige Logzeilen mit persistentem Byte-Cursor, Replay-Schutz und Rotationserkennung, wenn der Dienst gestartet ist.", "#4adea0")
         _status_card("Normalizer", "Parser vorhanden", "Vereinheitlicht bekannte SSH-, sudo- und useradd-Logzeilen.", "#4adea0")
     with right:
         _status_card("Detection Engine", "Regeln geladen" if rule_count else "Regeln nicht verfügbar", "YAML-Regeln können von der Oberfläche geladen und angezeigt werden.", "#4adea0" if rule_count else "#ff6b7a")
         _status_card("Anomalieerkennung", "Modul vorhanden", "Isolation Forest ist ein separater Scoring-Baustein und läuft noch nicht als dauerhafte Pipeline.", "#56c5f5")
-        telegram = bool(os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"))
-        _status_card("Telegram Alerter", "Zugangsdaten vorhanden" if telegram else "Optional / nicht konfiguriert", "Die tatsächliche Zustellung wird hier nicht getestet.", "#4adea0" if telegram else "#899bb0")
+        telegram = telegram_delivery_enabled()
+        _status_card(
+            "Telegram Alerter",
+            "Explizit aktiviert" if telegram else "Deaktiviert",
+            "Versand läuft nur mit Zugangsdaten und telegram_alerts: true in config/sources.yaml.",
+            "#4adea0" if telegram else "#899bb0",
+        )
+
+    st.subheader("Konfigurierte Logquellen")
+    if not log_sources:
+        st.warning(
+            "Noch keine Logquelle registriert. Lege config/sources.yaml anhand "
+            "von config/sources.example.yaml an und starte den Collector-Dienst."
+        )
+    else:
+        latest_by_source = {}
+        for audit in audit_entries:
+            source_id = audit.get("source_id")
+            if source_id and source_id not in latest_by_source:
+                latest_by_source[source_id] = audit
+        source_rows = []
+        for source in log_sources:
+            audit = latest_by_source.get(source["source_id"])
+            generation = (
+                get_generation(source["active_generation_id"])
+                if source.get("active_generation_id") else None
+            )
+            source_rows.append({
+                "Quelle": source["source_id"],
+                "Pfad": source["configured_path"],
+                "Letzter Lauf": audit.get("event_type") if audit else "Noch kein Lauf",
+                "Zeit (UTC)": str(audit.get("occurred_at", ""))[:19] if audit else "–",
+                "Generation": generation.get("status") if generation else "Noch nicht geöffnet",
+                "Offset (Bytes)": generation.get("byte_offset") if generation else 0,
+            })
+        st.dataframe(source_rows, hide_index=True, width="stretch")
+
+    st.subheader("Letzte Collector-Aktivitäten")
+    if audit_entries:
+        st.dataframe(
+            [
+                {
+                    "Zeit (UTC)": str(item.get("occurred_at", ""))[:19],
+                    "Quelle": item.get("source_id"),
+                    "Aktion": item.get("event_type"),
+                    "Details": str(item.get("details", {})),
+                }
+                for item in audit_entries[:15]
+            ],
+            hide_index=True,
+            width="stretch",
+        )
+    else:
+        st.info("Noch keine Collector-Aktivitäten in der Datenbank.")
 
     st.subheader("Was noch nicht aktiv ist")
     pending = [
-        ("⏱️", "Automatischer Dauerbetrieb", "Noch kein dauerhaft laufender Worker oder Scheduler."),
-        ("📡", "Live-Collector", "Kein durchgehendes Tailen mit automatischer Aktualisierung im Dashboard-Stand."),
         ("🧩", "PC-weite Telemetrie", "Prozesse, Netzwerkverbindungen und Dateiänderungen fehlen noch."),
+        ("🪟", "Windows Event Log", "Die aktuelle Cursor-Pipeline verarbeitet Linux-/Syslog-Auth-Dateien."),
         ("🔐", "Remote-Zugriff", "Das Dashboard ist lokal und read-only; für Remote-Betrieb fehlt Zugriffsschutz."),
+        ("🗂️", "Retention und Backup", "Aufbewahrung, Bereinigung und ein geprüfter Backup-/Restore-Ablauf sind noch offen."),
     ]
     for icon, title, description in pending:
         st.markdown(f"**{icon} {title}**  \n{description}")
 
 
+def telegram_delivery_enabled() -> bool:
+    """Return true only when both credentials and explicit local opt-in exist."""
+    if not all(os.environ.get(key) for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")):
+        return False
+    config_path = ROOT / "config" / "sources.yaml"
+    try:
+        with config_path.open("r", encoding="utf-8") as handle:
+            config = yaml.safe_load(handle)
+    except (OSError, yaml.YAMLError):
+        return False
+    return isinstance(config, dict) and config.get("telegram_alerts") is True
+
+
 def info_page(rule_count: int) -> None:
-    telegram_configured = all(
-        os.environ.get(key) for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
-    )
+    telegram_configured = telegram_delivery_enabled()
     st.subheader("Konfiguration")
     left, right = st.columns(2)
     with left:
@@ -735,14 +744,8 @@ page = st.sidebar.radio("Navigation", list(PAGES), key="main_navigation", label_
 st.sidebar.divider()
 st.sidebar.markdown("**Betriebsmodus**")
 st.sidebar.markdown('<div class="soc-pill warning">● Snapshot · Read-only</div>', unsafe_allow_html=True)
-st.sidebar.caption("Lokale Ansicht · keine automatische Live-Aktualisierung")
+st.sidebar.caption("Lokale Ansicht · Collector läuft als separater Dienst")
 st.sidebar.caption("Rohlogs werden standardmäßig ausgeblendet.")
-demo_mode = st.sidebar.toggle(
-    "🧪 Demo-Daten anzeigen",
-    value=False,
-    key="demo_mode",
-    help="Zeigt synthetische Beispiele. Demo-Daten werden niemals in SQLite gespeichert.",
-)
 
 icon, headline, description = PAGES[page]
 st.markdown(
@@ -787,20 +790,13 @@ except Exception as exc:
     )
 
 loaded_at = datetime.now().astimezone().strftime("%H:%M:%S %Z")
-if demo_mode:
-    demo_events = build_demo_events()
-    events = [event.to_dict() for event in demo_events]
-    findings = (
-        [finding.to_dict() for finding in evaluate(demo_events, rules_cache)]
-        if rules_cache else []
-    )
-    st.markdown(
-        '<div class="muted-note">🧪 <b>DEMO-MODUS:</b> Die angezeigten Events sind '
-        'synthetische Beispiele auf einem fiktiven Host. Sie wurden nicht aus deinem '
-        'System gelesen und werden nicht in SQLite gespeichert. Die Detection-Regeln '
-        'laufen ganz normal über diese Demo-Ereignisse.</div>',
-        unsafe_allow_html=True,
-    )
+try:
+    log_sources = get_log_sources()
+    audit_entries = get_recent_audit_entries(100)
+except Exception as exc:
+    log_sources = []
+    audit_entries = []
+    st.warning(f"Collector-Status konnte nicht geladen werden ({type(exc).__name__}).")
 
 if page == "Übersicht":
     overview_page(events, findings)
@@ -811,7 +807,7 @@ elif page == "Events / Log-Explorer":
 elif page == "Detection-Regeln":
     rules_page(rules_cache)
 elif page == "Systemstatus":
-    status_page(loaded_at, events, findings, len(rules_cache))
+    status_page(loaded_at, events, findings, len(rules_cache), log_sources, audit_entries)
 else:
     info_page(len(rules_cache))
 
