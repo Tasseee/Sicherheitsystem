@@ -315,3 +315,21 @@ def test_blocked_connection_event_rejects_non_boolean_opt_in():
             "Security",
             include_blocked_network_events=1,
         )
+
+
+
+def test_successful_connection_event_is_never_collected():
+    _, event = parse_event_xml(
+        _xml(5156, 43, data={
+            "Application": r"C:\Windows\System32\example.exe",
+            "Direction": "Outbound",
+            "SourceAddress": "192.0.2.10",
+            "SourcePort": "54000",
+            "DestAddress": "198.51.100.20",
+            "DestPort": "443",
+            "Protocol": "6",
+        }),
+        "Security",
+        include_blocked_network_events=True,
+    )
+    assert event is None
