@@ -137,49 +137,30 @@ Die Wiederherstellung aktiviert die Kopie nicht automatisch. Vor einer späteren
 
 Der Windows-Collector liest die lokalen Kanäle Security und System mit dem Windows-Bordmittel wevtutil.exe. Er normalisiert 4624/4625 (Anmeldungen), 4720 (Benutzerkonto), 4688 (Prozessstart), 7045 (Dienstinstallation) sowie 1102/104 als eigene `log_cleared`-Events. Ein geleertes Security-Protokoll erzeugt einen High-Severity-Hinweis; ein geleertes System-Protokoll einen Medium-Severity-Hinweis. Gespeichert werden bei diesen Ereignissen nur Event-ID und Kanal, keine Benutzer-/Domänen- oder Backup-Pfadwerte. Optional können PowerShell-Operational-Kanäle für Event 4104 ergänzt werden. CommandLine, ImagePath und ScriptBlockText werden absichtlich nicht in SQLite gespeichert; es bleiben nur reduzierte Metadaten erhalten.
 
-### Schnelleinrichtung mit PowerShell
+### Automatische Windows-Installation, Tests und Autostart
 
-Im Repository-Ordner:
+Im Repository-Ordner in PowerShell:
 
 ~~~powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_windows.ps1
 ~~~
 
-Das Skript erstellt bei Bedarf eine lokale virtuelle Python-Umgebung, installiert `requirements.txt` und kopiert die Beispielkonfiguration. Es ändert keine Windows-Audit-Richtlinien und aktiviert keine optionale Telemetrie. Es benötigt Netzwerkzugriff für pip.
+Der Installer erstellt oder aktualisiert .venv, installiert alle Abhängigkeiten, führt pytest -q über das gesamte Projekt aus und kompiliert alle Python-Module. Danach prüft er den Lesezugriff auf jeden aktivierten Windows-Kanal und führt einen echten Collector-Lauf mit --once aus. Bei einem Fehler bricht die Einrichtung ab und richtet keinen Autostart ein.
 
-Danach die lokale Konfiguration prüfen:
+Bei Erfolg wird eine Windows-Aufgabe namens MiniSOC-Start für das aktuell angemeldete Benutzerkonto registriert. Sie startet Collector und Dashboard bei der nächsten Anmeldung sowie unmittelbar nach der Installation. Die Aufgabe läuft mit normalen Benutzerrechten. Das Dashboard bindet ausschließlich an 127.0.0.1:8501.
 
-~~~powershell
-.\.venv\Scripts\python.exe scripts\check_windows_setup.py --config config\windows-sources.yaml
-~~~
-
-Der Vorab-Check liest höchstens einen aktuellen Datensatz je konfiguriertem Kanal, speichert diese Prüfdaten nicht und zeigt keine Event-Inhalte an. Bei fehlendem Lesezugriff zuerst die Berechtigung für genau diesen Kanal klären; den gesamten Collector nicht pauschal als Administrator starten.
-
-Falls du die Einrichtung manuell durchführen möchtest:
+Steuerung:
 
 ~~~powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item config/windows-sources.example.yaml config/windows-sources.yaml
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop_mini_soc.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\uninstall_windows.ps1
 ~~~
 
-Ein einzelner Testlauf:
+stop_mini_soc.ps1 beendet nur Prozesse, deren PID, Python-Pfad und Kommandozeile zu Mini-SOC passen. uninstall_windows.ps1 entfernt den Autostart und beendet Mini-SOC, lässt Repository und Datenbank aber bestehen. Hintergrundlogs und PID-Dateien liegen unter %LOCALAPPDATA%\MiniSOC\Runtime.
 
-~~~powershell
-.\.venv\Scripts\python.exe scripts/run_windows_collector.py --config config/windows-sources.yaml --once
-~~~
+Der Installer fordert keine Administratorrechte an, ändert keine Firewall-Regeln und aktiviert keine Audit-Unterkategorien. Sind die Security/System-Leserechte nicht vorhanden, muss die Berechtigung gezielt eingerichtet werden; der Installer bricht zuvor ab. Der einmalige Testlauf speichert beim Erststart bis zu max_batch_records aktuelle Ereignisse pro aktiviertem Kanal in der lokalen SQLite-Datenbank. Optionale PowerShell- und Netzwerkereignisse bleiben standardmäßig deaktiviert.
 
-Dauerbetrieb (in einem eigenen PowerShell-Fenster):
-
-~~~powershell
-.\.venv\Scripts\python.exe scripts/run_windows_collector.py --config config/windows-sources.yaml
-~~~
-
-Danach das Dashboard separat in einem zweiten PowerShell-Fenster starten:
-
-~~~powershell
-.\.venv\Scripts\python.exe -m streamlit run dashboard/app.py
-~~~
+Die Aufgabe startet nach der interaktiven Windows-Anmeldung dieses Benutzers. Ein echter Windows-Dienst vor der Anmeldung ist nicht Bestandteil dieser Version.
 
 Der Collector nutzt einen persistenten Record-ID-Cursor pro Kanal. Beim ersten Start werden höchstens die neuesten konfigurierten `max_batch_records` gelesen; ältere Historie wird nicht vollständig nachgeladen. Später werden nur neuere Record IDs abgefragt. Wenn die erste noch verfügbare Record ID eine Lücke zum gespeicherten Cursor zeigt, wird eine Aufbewahrungslücke protokolliert. Ein beobachteter Rücksprung der Record ID startet eine neue Generation. Ein Log-Clear, bei dem sich die Record-ID nicht erkennbar zurücksetzt, kann mit dieser Cursor-Methode allein nicht in jedem Fall erkannt werden.
 

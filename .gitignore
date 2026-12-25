@@ -24,5 +24,6 @@ config/sources.yaml
 # Local SQLite backups (contain security-sensitive events)
 backups/
 
-# Local Windows Event Log channel configuration
+# Local Windows Event Log channel configuration and runtime log files
 config/windows-sources.yaml
+data/minisoc-runtime/
