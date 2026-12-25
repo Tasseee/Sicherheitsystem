@@ -1,6 +1,6 @@
 # Mini-SOC – Integrations- und Code-Review
 
-Stand: integrierter Zielstand. Lokaler Testlauf: **31 passed**.
+Stand: Phase-E Detector-Erweiterung. GitHub Actions hat pytest und compileall auf Python 3.11, 3.12 und 3.13 erfolgreich abgeschlossen (Commit b072674).
 
 ## Collector – src/collector/auth_log.py
 
@@ -15,7 +15,7 @@ Stand: integrierter Zielstand. Lokaler Testlauf: **31 passed**.
 
 ### 💡 VORSCHLAG
 - Separaten Tail-Worker mit Offset und Rotationserkennung ergänzen.
-- Maximalgröße sowie Zähler für verworfene Zeilen definieren.
+- Zähler für verworfene bzw. gekürzte Zeilen ergänzen.
 
 ### ✅ WAS GUT IST
 - deque(maxlen=n) begrenzt den Speicher.
@@ -39,7 +39,6 @@ Stand: integrierter Zielstand. Lokaler Testlauf: **31 passed**.
 ### 💡 VORSCHLAG
 - Quelljahr und Quellzeitzone als explizite Parserparameter anbieten.
 - Parsingfehler getrennt von fachlich unbekannten Actions erfassen.
-- IP und Port vor Event-Erzeugung validieren.
 
 ### ✅ WAS GUT IST
 - Event und Finding sind zentral definiert.
@@ -75,7 +74,7 @@ Stand: integrierter Zielstand. Lokaler Testlauf: **31 passed**.
 ## Detectors – src/detectors/
 
 ### 🚨 BLOCKER
-- Keine Blocker für die drei Regeln und den vorhandenen Unit-Test-Umfang festgestellt.
+- Keine Blocker in den vier eingebauten Regeln und dem aktuellen automatisierten Testumfang festgestellt.
 
 ### ⚠️ WARNUNG
 - Regel-IDs sind jetzt erweiterbar und müssen nur eindeutig sein; das Regelschema wird feldweise validiert.
