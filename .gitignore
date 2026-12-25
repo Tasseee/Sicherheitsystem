@@ -26,4 +26,3 @@ backups/
 
 # Local Windows Event Log channel configuration and runtime log files
 config/windows-sources.yaml
-data/minisoc-runtime/

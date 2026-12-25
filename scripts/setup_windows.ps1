@@ -71,22 +71,36 @@ if (-not $SkipAutostart) {
     & $WindowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $AutostartScript
     if ($LASTEXITCODE -ne 0) { throw "Autostart konnte nicht eingerichtet werden." }
 
-    Start-Sleep -Seconds 3
-    try {
+    $DashboardReady = $false
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
         $client = New-Object System.Net.Sockets.TcpClient
-        $client.Connect("127.0.0.1", 8501)
-        $client.Close()
-        Start-Process "http://127.0.0.1:8501"
-    } catch {
-        Write-Warning "Dashboard startet im Hintergrund. Öffne später http://127.0.0.1:8501."
+        try {
+            $client.Connect("127.0.0.1", 8501)
+            $DashboardReady = $true
+            $client.Close()
+            break
+        } catch {
+            $client.Close()
+            Start-Sleep -Seconds 1
+        }
     }
+    if (-not $DashboardReady) {
+        Write-Warning "Dashboard wurde nicht erreichbar. Entferne den Autostart wieder."
+        & $WindowsPowerShell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "uninstall_windows.ps1")
+        throw "Dashboard-Smoke-Test fehlgeschlagen. Prüfe die Logs unter %LOCALAPPDATA%\MiniSOC\Runtime."
+    }
+    Start-Process "http://127.0.0.1:8501"
 } else {
     Write-Host "Autostart wurde auf Wunsch übersprungen (-SkipAutostart)."
 }
 
 Write-Host ""
 Write-Host "Mini-SOC: Installation und lokale Tests erfolgreich."
-Write-Host "Collector und Dashboard werden bei deiner nächsten Windows-Anmeldung automatisch gestartet."
+if (-not $SkipAutostart) {
+    Write-Host "Collector und Dashboard starten bei der nächsten Windows-Anmeldung automatisch."
+} else {
+    Write-Host "Autostart wurde nicht eingerichtet."
+}
 Write-Host "Dashboard: http://127.0.0.1:8501"
 Write-Host "Stoppen: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop_mini_soc.ps1"
 Write-Host "Deinstallieren: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\uninstall_windows.ps1"

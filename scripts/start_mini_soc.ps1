@@ -7,6 +7,10 @@ $Runtime = Join-Path $env:LOCALAPPDATA "MiniSOC\Runtime"
 if (-not (Test-Path $Python)) { throw "Mini-SOC Python-Umgebung fehlt. setup_windows.ps1 erneut ausführen." }
 if (-not (Test-Path $Config)) { throw "Windows-Konfiguration fehlt: $Config" }
 New-Item -ItemType Directory -Force -Path $Runtime | Out-Null
+Get-ChildItem -Path $Runtime -Filter "*.log" -File -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -Skip 20 |
+    Remove-Item -Force -ErrorAction SilentlyContinue
 
 function Test-ManagedProcess {
     param([string]$PidFile, [string]$Marker)
