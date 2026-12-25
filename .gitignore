@@ -21,8 +21,9 @@ Thumbs.db
 # Local log source configuration
 config/sources.yaml
 
-# Local SQLite backups (contain security-sensitive events)
+# Local SQLite backups and recovered copies (contain security-sensitive events)
 backups/
+restores/
 
 # Local Windows Event Log channel configuration and runtime log files
 config/windows-sources.yaml
