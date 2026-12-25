@@ -2,3 +2,4 @@ pyyaml
 pytest
 pandas>=2.0
 streamlit>=1.50
+scikit-learn>=1.8,<1.9
