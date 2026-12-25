@@ -31,3 +31,8 @@
 - **Phase A:** abgeschlossen; Integrationsstand und Paketstruktur geprüft.
 - **Phase B:** teilweise abgeschlossen – Parser-Abbrüche, SSH-Origin-Validierung, Identitäts-Steuerzeichen und Zeilengrößenbegrenzung sind implementiert und regressionsgetestet.
 - **Nächster Schritt:** Detector-Findings/Deduplizierung und Collector-Streaming bleiben getrennte Arbeitspakete; erst nach eigenem Test-first-Schritt beginnen.
+
+
+### Phase B – ergänzender Collector-Fix
+
+Die 65.536-Zeichen-Grenze wird jetzt bereits beim Dateilesen durchgesetzt. Parser und Collector nutzen dieselbe zentrale Konstante. Regressionstests decken eine extrem lange physische Zeile sowie das korrekte Weiterverarbeiten der nächsten Zeile ab.

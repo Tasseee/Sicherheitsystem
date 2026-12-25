@@ -8,6 +8,9 @@ from enum import Enum
 from typing import Optional
 from uuid import UUID
 
+# Gemeinsame Obergrenze für Collector und Normalizer (Unicode-Zeichen).
+MAX_LOG_LINE_LENGTH = 65_536
+
 
 class EventAction(str, Enum):
     LOGIN_SUCCESS = "login_success"

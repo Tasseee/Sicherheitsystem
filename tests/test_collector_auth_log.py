@@ -1,8 +1,7 @@
-"""Tests für das Tail-Lesen von Authentifizierungslogs."""
-
+"""Tests für das begrenzte Lesen von Authentifizierungslogs."""
 import logging
-
 from collector.auth_log import read_last_lines
+from normalizer.schema import MAX_LOG_LINE_LENGTH
 
 
 def test_read_last_lines_returns_last_n(tmp_path):
@@ -29,3 +28,20 @@ def test_read_last_lines_zero_and_negative(tmp_path):
     log.write_text("a\nb\n", encoding="utf-8")
     assert read_last_lines(str(log), 0) == []
     assert read_last_lines(str(log), -1) == []
+
+
+def test_read_last_lines_bounds_single_huge_line_and_continues(tmp_path):
+    log = tmp_path / "auth.log"
+    log.write_text("x" * (MAX_LOG_LINE_LENGTH * 20) + "\nnormal line\n", encoding="utf-8")
+    result = read_last_lines(str(log), 2)
+    assert len(result) == 2
+    assert len(result[0]) == MAX_LOG_LINE_LENGTH
+    assert result[0].endswith("...[truncated]")
+    assert result[1] == "normal line"
+
+
+def test_read_last_lines_keeps_exact_maximum_length(tmp_path):
+    log = tmp_path / "auth.log"
+    exact = "x" * MAX_LOG_LINE_LENGTH
+    log.write_text(exact + "\n", encoding="utf-8")
+    assert read_last_lines(str(log), 1) == [exact]

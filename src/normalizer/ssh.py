@@ -12,10 +12,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Iterable
 
-from .schema import Event, EventAction
+from .schema import Event, EventAction, MAX_LOG_LINE_LENGTH
 
-# Harte Obergrenze für Eingabe und gespeicherten Rohtext (Zeichen, nicht Bytes).
-MAX_LOG_LINE_LENGTH = 65_536
+# Die gemeinsame Eingabegrenze ist im Event-Schema definiert.
 _TRUNCATION_MARKER = "...[truncated]"
 MAX_USERNAME_LENGTH = 256
 MAX_HOST_LENGTH = 253

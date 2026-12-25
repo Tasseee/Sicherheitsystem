@@ -38,3 +38,8 @@ Diese Szenarien sind defensive Testdaten für Parser und Erkennungsregeln.
 | 15 | Überlange Zeilen ergeben unknown; gespeicherter Rohtext ist auf 65.536 Zeichen begrenzt und markiert. | test_oversized_line_is_bounded_and_marked |
 
 Hinweis: Ein unknown-Event erhält weiterhin einen ingestion-nahen UTC-Zeitstempel, wenn die Logzeit nicht parsebar ist. Für revisionssichere Zeitquellen müssen Quelljahr/-zeitzone später explizit konfigurierbar werden.
+
+
+### Szenario 15 – Collector-Eingangsgrenze
+
+Zusätzlich zum Normalizer-Test wird eine physische Logzeile mit dem 20-fachen der erlaubten Länge durch read_last_lines gelesen. Erwartung: Die gelieferte Zeile hat höchstens 65.536 Zeichen, endet mit ...[truncated], der Rest wird verworfen und die folgende normale Zeile bleibt verfügbar. Abgedeckt durch test_read_last_lines_bounds_single_huge_line_and_continues und test_read_last_lines_keeps_exact_maximum_length.

@@ -52,3 +52,8 @@
 **Konsequenzen:** Fehlerhafte Daten brechen den Batch nicht wegen Kalenderfehlern ab und werden nicht als authentifizierte Login-Aktion klassifiziert. Überlange Rohdaten sind bewusst nicht vollständig rekonstruierbar; die Kürzung wird markiert. Die Annahme UTC und die Jahresheuristik bleiben eine bekannte RFC3164-Einschränkung.
 
 **Alternativen:** Eingabe komplett verwerfen (würde Zählbarkeit/Forensik erschweren), Parser-Ausnahmen an den Aufrufer geben (kann Batches abbrechen) oder einen separaten Parsing-Status ins Event-Schema aufnehmen (würde den Contract erweitern).
+
+
+### ADR-005 – Ergänzung: Grenze vor dem Parser
+
+Der Collector setzt dieselbe zentrale MAX_LOG_LINE_LENGTH-Konstante wie der Normalizer ein. Er nutzt begrenztes readline und konsumiert überlange Zeilenreste chunkweise bis zum nächsten Zeilenabschluss. Damit wird nicht erst nach vollständiger Materialisierung der Zeile im Parser gekürzt.

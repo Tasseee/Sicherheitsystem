@@ -104,3 +104,8 @@ Severity erlaubt exakt low, medium, high und critical.
 - Hostnamen und Benutzernamen mit Unicode-Steuer-/Format-/Surrogatzeichen oder über der Feldlänge werden nicht als authentifizierte Identität klassifiziert.
 - Eingebettete Zeilenumbrüche erfüllen nicht das einzelne Syslog-Zeilenformat und werden als unknown behandelt.
 - RFC3164-Jahr und -Zeitzone bleiben heuristisch: Der aktuelle Parser nimmt UTC an und kann das Jahr nicht aus dem Log selbst beweisen.
+
+
+### Collector-Eingangsgrenze
+
+Der Collector verwendet dieselbe Konstante MAX_LOG_LINE_LENGTH (65.536 Unicode-Zeichen) wie der Normalizer. Er liest eine Zeile in begrenzten Chunks, verwirft den Rest einer überlangen Zeile und liefert einen gekürzten Rohtext mit dem Marker ...[truncated]. Die nächste Logzeile wird anschließend normal gelesen.

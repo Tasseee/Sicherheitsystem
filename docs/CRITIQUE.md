@@ -96,3 +96,8 @@ Die Core-Module und Tests sind integriert. Für zuverlässigen Dauerbetrieb fehl
 - **Eingebetteter Zeilenumbruch:** Wird als einzelnes unbekanntes Event behandelt, nicht in mehrere Events zerlegt.
 
 Weiterhin offen bleiben das kontinuierliche Tailen samt Rotation/Offsets, Scheduler und Deduplizierung der Detector-Läufe, ein Single-Writer-/Queue-Modell für SQLite sowie Dashboard-Authentifizierung vor Remote-Betrieb.
+
+
+### Phase-B-Ergänzung: Eingabegrenze vor dem Normalizer
+
+Die Größenbegrenzung liegt jetzt auch vor dem Parser im Collector. Eine sehr lange physische Logzeile wird nicht mehr als ein unbeschränkter String eingelesen: Der Collector verwirft den Rest chunkweise, erzeugt einen markierten gekürzten Datensatz und setzt bei der nächsten physischen Zeile fort. Das reduziert das Risiko großer temporärer String-Allokationen.

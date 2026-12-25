@@ -155,3 +155,8 @@ Die folgenden Punkte aus Critique/Test-Szenarien wurden nach dem ursprünglichen
 - **Zeileninjektion:** Eine eingebettete zweite Zeile wird nicht als zweites Event aus einer einzelnen Parser-Eingabe interpretiert.
 
 Regressionsteststand nach dieser Änderung: **40 Tests bestanden** (31 vorherige Tests plus 9 neue Parser-Regressionstests). Der lokale Testlauf erfolgte in einem rekonstruierten Arbeitsverzeichnis aus dem zum Commit gehörenden GitHub-Dateistand; ein direktes git clone war in der Umgebung wegen DNS nicht verfügbar. Das Dashboard wurde nicht interaktiv gestartet.
+
+
+### Collector-Nachprüfung – maximale Zeilenlänge
+
+Die frühere Warnung zur fehlenden maximalen Zeilenlänge ist für den Snapshot-Collector adressiert: read_last_lines liest nun mit begrenzten Chunks, gibt überlange Zeilen markiert und gekürzt zurück und verarbeitet die Folgezeile weiter. Datei-Rotation, persistente Offsets und kontinuierliches Tailen bleiben offen.
