@@ -1,39 +1,41 @@
-# Phase 9 – Zeitliche Korrelation, persistente Quellaufnahme und Idempotenz
+# Phase 9 – Persistente Logaufnahme, zeitliche Korrelation und Idempotenz
 
-<aside>
-**Status: ENTWURF – NICHT ZUR IMPLEMENTIERUNG FREIGEGEBEN**
+> **Status: ENTWURF – zur unabhängigen GRK-Prüfung, noch nicht zur Implementierung freigegeben.**
+>
+> Diese Fassung ersetzt die vorherigen offenen Entwurfsstände und Nachträge in diesem Dokument. Sie konsolidiert die Entscheidungen aus den DS-A-/DS-B-Runden und schließt die bei der vierten Review-Runde verbliebenen Architekturpunkte.
+>
+> **Geprüfte Implementierungsbasis:** main bei 68fc3a040213bf54c4d27045c0e895eda356a349.  
+> **Dokumentationsbasis:** docs/phase9-current-state-audit, bisheriger Stand eb4452f2aa2eee9b15a346ad769926bfcac48553.
+>
+> Es wurde in dieser Änderung ausschließlich Dokumentation geändert. Es gibt noch keine Phase-9-Implementierung und keine Änderung an main.
 
-Dieser Entwurf konsolidiert den DS-A-Storage-Vorschlag, den DS-B-Korrelationsvorschlag, die GRK-A-Architekturprüfung, das GRK-B-Adversarial-Review und die unabhängige Projektbestandsaufnahme.
+## 1. Ziel und Abgrenzung
 
-Geprüfte Basis: main bei 68fc3a040213bf54c4d27045c0e895eda356a349.  
-Er ist kein bereits implementierter oder freigegebener Vertrag. Offene Entscheidungen in Abschnitt 11 müssen vor einer Implementierung durch Projektleitung und Reviewer geschlossen werden.
-</aside>
+Phase 9 ergänzt zwei zusammenhängende Fähigkeiten:
 
-## 1. Ziel und Umfang
+1. **Persistente inkrementelle Aufnahme:** Logzeilen werden anhand stabiler Dateigenerationen und Bytepositionen aufgenommen. Event, Quellzuordnung und Cursorfortschritt werden atomar gespeichert.
+2. **Zeitliche Korrelation:** Bereits dauerhaft gespeicherte Events werden anhand begrenzter Event-Time-Sequenzen ausgewertet. Wiederholte Läufe und verspätete Evidenz erzeugen keine doppelten logischen Vorkommen.
 
-Phase 9 soll zwei bislang fehlende Fähigkeiten in derselben Mini-SOC-Pipeline ergänzen:
-
-1. **Persistente inkrementelle Aufnahme:** Logzeilen werden über stabile Quellpositionen erkannt und zusammen mit ihrem kanonischen Event und dem Cursor dauerhaft gespeichert.
-2. **Zeitliche Korrelation:** Bereits gespeicherte Events können über begrenzte Event-Time-Sequenzen aus unterschiedlichen Actions korreliert werden.
-
-Die Pipeline bleibt:
+Die bestehende Pipeline bleibt:
 
     Collector → Normalizer → Storage → Detectors/Correlator → Alerter
                                                     ↓
                                                 Dashboard
 
-Phase 9 baut keinen vollständigen Endpoint-Monitor und keinen Remote-Dienst. Ein permanenter Hintergrund-Daemon ist kein notwendiges Abnahmekriterium dieses MVP. Die Cursor-API muss aber wiederholbar und nach Neustarts sicher aufrufbar sein.
+Phase 9 baut keinen vollständigen Endpoint-Monitor, keinen Remote-Dienst und keinen permanenten Daemon. Der Collector erhält eine aufrufbare Cursor-API, die nach Prozessneustarts sicher fortgesetzt werden kann. Die Scheduler-/Dauerbetrieb-Frage bleibt ein separater Integrationsschritt.
 
 ### 1.1 Nicht-Ziele
 
 - Keine Prozess-, Netzwerk-, Datei- oder Kernel-Telemetrie; dies bleibt Phase 10.
-- Keine Session-, Prozess- oder Kausalitätsbehauptung aus bloßer zeitlicher Nähe.
+- Keine Session-, Prozess-, Geräte-, Personen- oder Kausalitätsbehauptung aus bloßer zeitlicher Nähe.
 - Keine automatische Reaktion auf Findings.
 - Kein Remote-Dashboard.
-- Keine unkoordinierte Erweiterung des öffentlichen Event- oder Finding-Vertrags.
-- Keine zweite Regelimplementierung für bereits durch YAML-Regeln abgedeckte Muster, ohne deren Überschneidung ausdrücklich zu prüfen.
+- Keine Änderung am öffentlichen Event- oder Finding-Contract.
+- Keine zweite Regel für bereits durch YAML abgedeckte Muster, ohne deren Überschneidung separat zu prüfen.
+- Keine Garantie, dass Event-Time die tatsächliche Reihenfolge oder Vollständigkeit des Betriebssystem-Logs repräsentiert.
+- Keine Exactly-once-Garantie für externe Telegram-Zustellung.
 
-## 2. Bestehende Verträge bleiben unverändert
+## 2. Bestehende öffentliche Verträge bleiben unverändert
 
 ### 2.1 Event
 
@@ -48,9 +50,7 @@ Der kanonische Event-Contract bleibt exakt:
 - user: optional
 - src_ip: optional
 
-Die Actions bleiben login_success, login_failed, sudo_command, user_added und unknown.
-
-Neue Pflichtfelder oder Enum-Werte benötigen eine separate Contract-Version, Migration und eigene Freigabe. Dieser Entwurf setzt das nicht voraus.
+Die bestehenden Actions bleiben login_success, login_failed, sudo_command, user_added und unknown. Neue Pflichtfelder oder Enum-Werte benötigen eine separate Contract-Version und Freigabe.
 
 ### 2.2 Finding
 
@@ -62,375 +62,281 @@ Der kanonische Finding-Contract bleibt exakt:
 - description
 - event_count
 
-Occurrence-Identität, Event-Evidenz, Cursor-Metadaten und Revisionen sind interne Storage-/Ergebnisdaten und keine neuen Pflichtfelder des Finding-JSON.
+Occurrence-Schlüssel, Event-Evidenz, Cursorinformationen, Revisionen und Zustellstatus sind interne Storage-Daten und keine neuen Pflichtfelder des Finding-JSON.
 
 ### 2.3 Fachliche Bedeutung von user
 
 - Bei sudo_command bezeichnet user den ausführenden Benutzer.
 - Bei user_added bezeichnet user das neu angelegte Konto.
 
-Die beiden Rollen dürfen nicht als dieselbe Person interpretiert werden. Ein user_added-Event identifiziert im aktuellen Vertrag nicht den Ersteller.
+Diese Rollen dürfen nicht als dieselbe Person interpretiert werden. Ein user_added-Event identifiziert im aktuellen Vertrag nicht den Ersteller.
 
-## 3. Persistente Quellaufnahme
+## 3. Persistente inkrementelle Quellaufnahme
 
-### 3.1 Snapshot und Cursor-Modus sind getrennt
+### 3.1 Snapshot-Modus und Cursor-Modus sind getrennt
 
-- read_last_lines(path, n) bleibt für den bisherigen Snapshot-Modus erhalten.
-- Der inkrementelle Modus erhält eine neue API, z. B. collect_since_cursor(source_id).
-- Der inkrementelle Modus liest binär und bestimmt Byte-Offsets; der Textmodus des Snapshot-Collectors darf nicht als bytegenaue Cursorbasis verwendet werden.
+- Die bestehende read_last_lines(path, n)-API bleibt als Snapshot-Modus unverändert verfügbar.
+- Der inkrementelle Modus erhält eine eigene API, konzeptionell collect_since_cursor(source_id).
+- Der inkrementelle Modus liest Binärdaten. Byte-Offsets dürfen nicht aus einem Text-Stream berechnet werden.
+- source_id ist eine stabile, konfigurierte logische Identität der Quelle. Sie darf nicht bei jeder Rotation aus dem gerade aktuellen Dateipfad neu generiert werden.
+- Der Cursor-Modus verarbeitet nur vollständig abgeschlossene Zeilen; eine partielle EOF-Zeile wird nicht als Event ausgegeben.
 
-### 3.2 Quellidentität und Dateigeneration
+### 3.2 Interne Storage-Struktur
 
-Logische source_id und physische Dateigeneration sind getrennte Identitäten.
+Die konkrete SQL-Syntax kann bei der Implementierung angepasst werden; die folgenden Integritäts- und Zustandsverträge sind verbindlich.
 
-Konzeptionell benötigt der Storage:
+**log_sources**
+- source_id als Primary Key,
+- configured_path,
+- konfigurierte Rotations-Kandidaten bzw. Rotationsmuster,
+- active_generation_id.
 
-- log_cursors: aktueller Cursor pro logischer source_id.
-- log_source_generations: erkannte Generationen mit Dateiidentität, Pfad, Startzeit, Ende und Rotations-/Truncation-Grund.
-- event_sources: Zuordnung eines kanonischen Events zu Quellgeneration und Byteposition.
+**log_source_generations**
+- generation_id als UUIDv4 und Primary Key,
+- source_id als Foreign Key,
+- stabile Dateiidentität, soweit die Plattform sie bereitstellt,
+- original_path und last_known_path,
+- status: active, draining, closed oder lost,
+- byte_offset: nächster noch nicht verarbeiteter Byte-Offset,
+- cursor_version für Compare-and-Swap,
+- persistenter Discard-Zustand für eine überlange, noch nicht abgeschlossene Zeile,
+- Checkpoint-Offset und Checkpoint-Hash des zuletzt committeten Bytebereichs,
+- opened_at, closed_at, close_reason und gegebenenfalls final_byte_offset.
 
-Ein Event-Quellschlüssel ist mindestens:
-
-    (generation_id, start_offset)
-
-event_sources speichert mindestens:
-
-- event_id,
-- source_id,
-- generation_id,
-- start_offset,
-- end_offset,
+**event_sources**
+- event_id als Foreign Key,
+- source_id und generation_id als zusammengesetzter Foreign Key,
+- start_offset und end_offset,
 - line_hash,
-- ingested_at.
+- ingested_at,
+- UNIQUE(generation_id, start_offset).
 
-Die Kombination (generation_id, start_offset) ist eindeutig.
+Die Kombination (generation_id, start_offset) ist die eindeutige Quellposition. Identische Rohzeilen an unterschiedlichen Bytepositionen sind unterschiedliche Quellereignisse. Ein Hash allein ist kein globaler Deduplizierungsschlüssel.
 
-Eine Dateiidentität kann unter POSIX st_dev/st_ino verwenden. Unter Windows ist eine geeignete Volume-/File-Index-Identität zu verwenden. Fallbacks müssen ausdrücklich als weniger zuverlässig gekennzeichnet sein.
+**ingestion_audit**
+- unveränderliche Audit-Einträge für generation_lost, copytruncate_detected, oversized_line_discarded und nicht automatisch behebbare Integritätskonflikte,
+- source_id, generation_id, Zeitstempel und – soweit bekannt – betroffener Bytebereich,
+- keine Secrets oder vollständigen sensiblen Logzeilen in Audit-Details.
 
-Rotation und Copytruncate beginnen eine neue Generation. Copytruncate kann den Inode erhalten; ein Inode-Wechsel allein erkennt diesen Fall daher nicht. Eine kleinere Dateigröße als der gespeicherte Offset sowie eine Prüfung der zuletzt committeten Bytes müssen berücksichtigt werden.
+Foreign Keys müssen auf jeder SQLite-Verbindung ausdrücklich aktiviert werden. Die zusammengesetzten Fremdschlüssel müssen verhindern, dass eine event_sources-Zeile eine Generation einer anderen source_id referenziert.
 
-### 3.3 Byte-Offset- und Hash-Semantik
+### 3.3 Dateigeneration, Rotation und Recovery
 
-- byte_offset im Cursor bedeutet: nächster noch nicht committeter Byte-Offset.
-- Jede vollständige Zeile hat start_offset und end_offset.
-- end_offset liegt hinter dem Zeilenabschluss.
-- SHA-256 wird über exakt definierte Rohbytes berechnet; die Spezifikation muss festlegen, ob LF/CRLF zum Hash gehört.
-- Eine unvollständige letzte Zeile wird nicht normalisiert und nicht committet. Der Cursor bleibt an ihrem Start.
-- CRLF, LF, ungültige UTF-8-Bytes und Zeilen oberhalb MAX_LOG_LINE_LENGTH müssen mit bytegenauer Offset-Berechnung getestet werden.
-- Zwei inhaltlich identische Logzeilen an verschiedenen Offsets sind zwei Quellereignisse und dürfen nicht allein wegen gleichen Inhalts dedupliziert werden.
+Eine Generation repräsentiert eine konkrete physische Dateiinstanz. generation_id ist unabhängig von Dateiname und Inode.
 
-### 3.4 Event-UUIDv4 und Replay
+- POSIX: Dateiidentität mindestens über st_dev und st_ino.
+- Windows: geeignete Volume-/File-Index-Identität.
+- Fallbacks ohne verlässliche Dateidentität müssen als eingeschränkt gekennzeichnet sein.
+- Ein Pfadname allein ist nie ein Beweis, dass es dieselbe Dateigeneration ist.
 
-Der Normalizer darf weiterhin bei einem erstmaligen Parse eine UUIDv4 erzeugen.
+**Normale Rotation / rename:**
 
-Bei Replay derselben bereits gespeicherten Quellposition wird die vorhandene event_id aus event_sources wiederverwendet. Eine neu generierte UUID aus einem wiederholten Parse darf nicht als zweites Event persistiert werden.
+1. Erkennt der Collector am konfigurierten aktiven Pfad eine andere Dateiidentität, wird die bisherige Generation draining und eine neue Generation für die aktive Datei angelegt.
+2. Für die alte Generation werden nur explizit konfigurierte Rotations-Kandidaten im Quellverzeichnis geprüft.
+3. Ein Kandidat darf nur als alte Generation geöffnet werden, wenn seine Dateiidentität mit der gespeicherten Identität übereinstimmt und der gespeicherte Checkpoint am letzten committeten Bytebereich ebenfalls übereinstimmt.
+4. Eine Datei am ursprünglichen Pfad, deren Identität abweicht, darf niemals als alte Generation weitergelesen werden.
+5. Die alte Generation wird bis EOF abgearbeitet und dann closed. Danach wird die neue aktive Generation ab Offset 0 gelesen. Mehrere noch nicht abgeschlossene Rotationsgenerationen werden in ihrer erkannten Reihenfolge drainiert.
 
-Verhalten:
-- Quellschlüssel existiert, Hash ist identisch: vorhandenes Event wiederverwenden.
-- Quellschlüssel existiert, Hash weicht ab: Integritätskonflikt; Transaktion zurückrollen und Cursor nicht fortschreiben.
-- Quellschlüssel existiert nicht: neues Event und Quellzuordnung gemeinsam speichern.
-- Ein Duplicate-Insert darf kein Event ohne passende event_sources-Zuordnung zurücklassen.
+**Recovery nach Neustart:**
 
-Ein Rohzeilen-Hash allein ist kein globaler Deduplizierungsschlüssel.
+- Alle offenen draining-Generationen werden anhand der konfigurierten Rotations-Kandidaten gesucht.
+- Nur ein eindeutiger Identitäts- und Checkpoint-Match erlaubt das Wiederaufnehmen.
+- Bei keinem Treffer, mehreren mehrdeutigen Treffern oder Checkpoint-Mismatch wird die alte Generation auf lost gesetzt und ein ingestion_audit-Eintrag geschrieben.
+- Danach wird die Datei am aktiven Pfad als neue Generation ab Offset 0 behandelt.
+- Der aktive Pfad wird niemals allein deshalb als alte Generation geöffnet, weil der gespeicherte Pfadname noch existiert.
 
-## 4. Transaktionalität und Recovery
+**Copytruncate:**
 
-### 4.1 Ingestion-Transaktion
+Copytruncate kann denselben Inode beibehalten. Deshalb reicht ein Identitätsvergleich nicht aus.
 
-Für einen Batch gilt eine atomare SQLite-Transaktion:
+Eine neue Generation wird begonnen, wenn:
+- die Dateigröße kleiner als der gespeicherte byte_offset ist, oder
+- der gespeicherte Checkpoint über den letzten committeten Bytebereich nicht mehr übereinstimmt.
 
-1. Erwarteten Cursor und generation_id lesen.
-2. Batch an vollständigen Zeilen mit start/end-Offsets vorbereiten.
+Die alte Generation wird als lost bzw. mit einer expliziten Truncation-Verlustmarkierung abgeschlossen; die neue Generation beginnt bei Offset 0. Es bleibt eine dokumentierte Grenze: Wenn eine Datei gekürzt und so schnell neu beschrieben wird, dass Größe und geprüfter Checkpoint identisch erscheinen, kann Copytruncate ohne zusätzliche Betriebssystem-Telemetrie nicht in jedem Fall sicher erkannt werden. Das darf nicht als vollständige Verlustfreiheit beworben werden.
+
+### 3.4 Byte-Offset-, Hash- und Zeilen-Semantik
+
+- byte_offset bezeichnet den nächsten noch nicht verarbeiteten Byte-Offset.
+- Jede vollständig abgeschlossene Zeile besitzt start_offset und end_offset; end_offset liegt direkt hinter dem LF.
+- SHA-256 wird über die exakten Rohbytes der gesamten Zeile einschließlich ihres Zeilenabschlusses berechnet. CRLF und LF haben daher unterschiedliche Rohzeilen-Hashes.
+- Die Rohbytes werden erst nach dem Hashing decodiert. Ungültiges UTF-8 wird kontrolliert mit Ersatzzeichen decodiert; Byte-Offsets und Hash bleiben bytegenau.
+- MAX_LOG_LINE_BYTES ist für den Cursor-Reader eine Byte-Grenze von 64 KiB. Sie ist unabhängig von der Anzahl Unicode-Zeichen.
+- Eine unvollständige EOF-Zeile unterhalb der Grenze bleibt uncommittet; der Cursor bleibt an ihrem Start.
+- Überschreitet eine unvollständige EOF-Zeile die Grenze, wird persistent in den Discard-Modus gewechselt. Der Cursor darf dann bis EOF vorrücken, während discard_start_offset gespeichert bleibt. In späteren Läufen werden die Bytes bis zum nächsten LF verworfen. Erst danach wird der Discard-Zustand aufgehoben.
+- Eine abgeschlossene überlange Zeile wird vollständig verworfen und als oversized_line_discarded auditiert. Es wird kein künstlich gekürztes Event erzeugt.
+- Der Discard-Zustand muss einen Prozessneustart überleben. Ein Neustart darf nicht mitten in der überlangen logischen Zeile wieder mit Parsing anfangen.
+
+### 3.5 Event-UUID und Replay
+
+- Beim ersten erfolgreichen Parse wird eine UUIDv4 erzeugt.
+- Beim Replay derselben Quellposition wird zuerst event_sources geprüft.
+- Existiert die Quellposition mit identischem line_hash, wird die gespeicherte event_id wiederverwendet; es wird kein neues Event erzeugt.
+- Existiert die Quellposition mit abweichendem Hash, ist das ein Integritätskonflikt. Die gesamte Ingestion-Transaktion wird zurückgerollt und der Cursor nicht fortgeschrieben.
+- Existiert die Quellposition nicht, werden Event und event_sources-Zuordnung gemeinsam eingefügt.
+- Ein Insert-Fehler darf kein Event ohne passende event_sources-Zuordnung hinterlassen.
+- Derselbe Rohinhalt an einem anderen Offset wird als neues Event gespeichert.
+
+## 4. Ingestion-Transaktion, Parallelität und Migration
+
+### 4.1 Atomare Ingestion-Transaktion
+
+Für jeden Batch gilt:
+
+1. Dateiidentität, Generation, erwartete cursor_version und byte_offset lesen.
+2. Vollständige Zeilen, Bytebereiche, Hashes und Normalisierungsresultate vorbereiten.
 3. BEGIN IMMEDIATE.
-4. Existierende Quellpositionen prüfen und bei identischem Hash bestehende Event-ID wiederverwenden.
-5. Neue kanonische Events und event_sources-Zuordnungen einfügen.
-6. Cursor nur dann aktualisieren, wenn generation_id und bisheriger byte_offset noch dem erwarteten Stand entsprechen (Compare-and-Swap).
-7. COMMIT.
+4. Generation und Cursorversion erneut prüfen.
+5. Bestehende Quellpositionen prüfen; identischen Hash reusen, abweichenden Hash als Integritätsfehler abbrechen.
+6. Neue Events, event_sources und ingestion_audit-Zeilen atomar einfügen.
+7. Generation-Cursor und Discard-Zustand mit Compare-and-Swap aktualisieren.
+8. COMMIT.
 
-Bei Fehler wird vollständig zurückgerollt. Ein Commit darf nicht nur den Cursor oder nur das Event hinterlassen.
+Bei jedem Fehler wird die gesamte Transaktion zurückgerollt. Ein Commit darf nicht nur Cursor oder Event persistieren.
 
-### 4.2 Detektor-/Korrelationslauf ist eine zweite Transaktionsstufe
+### 4.2 Parallelität
 
-Ein langer Detector-/Korrelatorlauf soll nicht unkontrolliert die SQLite-Schreibtransaktion der Quellaufnahme offenhalten.
+Der MVP verwendet **einen aktiven Ingestion-Worker pro source_id**. Es gibt keine persistente Lease-Tabelle und keinen globalen Lock-Manager.
 
-Vorgesehener Recovery-Vertrag:
+Zusätzliche Absicherung:
+- BEGIN IMMEDIATE serialisiert SQLite-Writer.
+- cursor_version, generation_id und bisheriger byte_offset müssen beim Commit mit dem erwarteten Stand übereinstimmen.
+- Verliert ein Worker den Compare-and-Swap, wird sein Batch vollständig zurückgerollt und mit dem aktuellen Cursor neu gelesen.
+- Ein DB-Lock-Timeout ist transient und retrybar. Er setzt die Quelle nicht auf einen permanenten Fehlerstatus.
+- Ein Hash-Mismatch oder eine nicht auflösbare Dateiidentität ist ein Integritäts-/Recovery-Problem und wird separat auditiert.
 
-- Ingestion speichert Events und Cursor atomar.
-- Detector/Correlator liest die dauerhaft gespeicherten Events.
-- Findings, Occurrence-Zustand und Event-Evidenz werden in einer eigenen Transaktion persistiert.
-- Ein Crash nach erfolgreicher Ingestion, aber vor erfolgreicher Korrelation, führt dazu, dass die Korrelation beim nächsten Aufruf erneut ausgeführt wird.
-- Diese Wiederholung muss aufgrund stabiler Occurrence-Schlüssel und Evidenz-Idempotenz sicher sein.
+### 4.3 SQLite-Migration
 
-Das ist ein expliziter at-least-once-Vertrag mit idempotenter Ergebnispersistenz, keine Behauptung einer einzigen globalen Transaktion über Dateilesen, Parsing, gesamte Korrelation und Datenbank.
+- Die bestehende Datenbank hat noch keine Schema-Version. Der Ausgangsstand gilt als user_version 0.
+- Eine additive, transaktionale Migration auf user_version 1 ergänzt die Phase-9-Tabellen sowie die für genaue Zeitabfragen benötigte interne Zeitspalte timestamp_us.
+- timestamp_us ist Integer-Epoch-Mikrosekunden, berechnet aus dem validierten UTC-Zeitstempel ohne Float-Rundung.
+- Die Migration füllt timestamp_us für alle vorhandenen Events und erstellt einen passenden Index.
+- Schema-Version wird erst nach erfolgreicher Erstellung aller Tabellen, Constraints und Indizes gesetzt.
+- Bestehende events und findings bleiben inhaltlich erhalten. Die öffentlichen Event-/Finding-JSONs werden nicht erweitert.
+- Foreign-Key-Prüfung und PRAGMA foreign_key_check gehören in die Tests.
+- Downgrade wird im MVP nicht unterstützt; vor Migration ist ein Backup erforderlich.
+- Tests migrieren sowohl eine leere alte DB als auch eine befüllte DB und vergleichen die bestehenden Event-/Finding-Datensätze vor und nach der Migration.
 
-### 4.3 Parallelität
+## 5. Korrelation: API, Datenherkunft und Event-Normalisierung
 
-Für den MVP ist höchstens ein aktiver Worker pro source_id zulässig. Zusätzlich muss der Cursor-Commit mit dem zuvor gelesenen generation_id/byte_offset compare-and-swap abgesichert werden. Ein veralteter Cursor führt zum Rollback und erneuten Lesen.
+### 5.1 Storage-Lesevertrag
 
-BEGIN IMMEDIATE serialisiert SQLite-Writer, ersetzt aber keinen Schutz gegen zwei Worker, die denselben alten Cursor außerhalb der Transaktion lesen.
+Der Korrelator darf ausschließlich dauerhaft gespeicherte Events mit stabilen IDs auswerten. Neu geparste Snapshot-Events sind keine zulässige Eingabe.
 
-### 4.4 Zustandsmodell
+Die Orchestrierung liest für jeden Lauf:
 
-Persistente Zustände sollen Recovery ermöglichen, nicht bloß Laufzeitphasen widerspiegeln.
+- Trigger-Zeitbereich: [evaluation_time_utc - horizon, evaluation_time_utc]
+- Storage-Ladebereich einschließlich Evidenz-Lookback: [evaluation_time_utc - horizon - 600 Sekunden, evaluation_time_utc]
 
-- idle: kein Fehler, Cursor kann gelesen werden.
-- error: nicht automatisch behebbarer Integritätskonflikt; manueller Reset oder explizite neue Dateigeneration erforderlich.
+Beide Grenzen sind inklusiv. Events außerhalb des Trigger-Zeitbereichs dürfen weiterhin Evidenz für einen Trigger innerhalb der Horizon sein.
 
-reading/committing sollten nur persistiert werden, wenn Lease, Worker-Owner und Ablaufzeit definiert sind. Andernfalls bleiben sie prozesslokale Laufzeitphasen.
+Konzeptionelle Repository-API:
 
-Transienter DB-Lock-Timeout führt zu Retry ohne Cursor-Vorlauf. Ein Hash-Mismatch ist ein Integritätsfehler und darf nicht automatisch übersprungen werden.
+    get_events_for_correlation(start_epoch_us, end_epoch_us, max_events)
+    correlate_events(events, evaluation_time_utc, horizon_seconds=3600)
 
-## 5. SQLite-Migration
+Die Repository-Methode ist die Provenienzgrenze: Sie lädt aus events, nicht aus dem Snapshot-Collector oder aus einer nicht persistierten Event-Liste.
 
-- Vor der ersten Erweiterung Schema-Version über PRAGMA user_version einführen.
-- Migrationen additiv, versioniert und transaktional ausführen.
-- Schema-Version erst setzen, wenn alle Tabellen, Spalten und Indizes erfolgreich angelegt wurden.
-- events und bestehende findings dürfen nicht gelöscht oder stillschweigend umgedeutet werden.
-- Foreign-Key-Prüfung muss pro SQLite-Verbindung eingeschaltet werden; PRAGMA foreign_key_check gehört in die Tests.
-- Downgrade wird für den MVP nicht unterstützt; Backup vor Migration ist erforderlich.
-- Tests müssen sowohl eine leere alte DB als auch eine befüllte DB aus dem bisherigen Schema migrieren und Altbestände vergleichen.
+### 5.2 Event-Time und Präzision
 
-Mögliche additive Tabellen/Spalten:
-- log_cursors,
-- log_source_generations,
-- event_sources,
-- finding_occurrences oder eine äquivalente Occurrence-Tabelle,
-- finding_events,
-- interner occurrence_key und/oder evidence_fingerprint.
+- evaluation_time_utc muss zeitzonenbewusst sein und wird nach UTC normalisiert.
+- Event-Zeitstempel müssen ISO-8601 mit explizitem Offset sein und werden nach UTC normalisiert.
+- Intern wird Integer-Epoch-Mikrosekunden oder eine UTC-aware datetime verwendet. Sekundenabschneiden und Float-Epochs sind unzulässig.
+- Das Event-Contract-Feld timestamp bleibt unverändert.
+- timestamp_us ist nur ein internes Storage-/Indexfeld.
+- Zukunfts-Events mit timestamp > evaluation_time_utc werden gespeichert, aber weder als Trigger noch als Evidenz dieses Laufs verwendet.
+- Sortierung und Fenstergrenzen basieren auf Event-Time, nicht auf Einlese- oder Insert-Reihenfolge.
+- Die RFC3164-Jahres-/UTC-Heuristik des bestehenden Normalizers bleibt eine bekannte Unsicherheitsquelle.
 
-Die konkrete SQL-Struktur ist erst nach Abgleich mit DS-A abschließend festzulegen.
+### 5.3 Normalisierung der Gruppierungsfelder
 
-## 6. Korrelations-API und Evidenz
+Die Korrelationslogik verwendet eine einheitliche kanonische Vergleichsfunktion:
 
-### 6.1 API-Skizze
+- host: Unicode NFC, strip(), danach casefold(); leer/whitespace-only wird verworfen.
+- user: Unicode NFC und strip(); leer/whitespace-only wird verworfen. Groß-/Kleinschreibung bleibt erhalten, da POSIX-Benutzernamen case-sensitiv sein können.
+- src_ip: strip(); falls als IP-Adresse validierbar, in komprimierte kanonische Form überführen. src_ip ist in den beiden MVP-Fällen kein Gruppierungsschlüssel und kein Identitätsbeweis.
+- timestamp: UTC normalisieren, Mikrosekunden erhalten.
+- action, source und raw: für die Event-ID-Konfliktprüfung exakt vergleichen.
 
-Ein neues Modul ist von der bestehenden Isolation-Forest-Implementierung getrennt:
+Ein Event ohne erforderliche Gruppierungswerte wird für den jeweiligen Fall ausgelassen und gezählt; fehlende Werte bilden niemals eine gemeinsame Null-Gruppe.
 
-    src/correlators/temporal.py
+### 5.4 Doppelte Event-IDs
 
-Konzeptionelle API:
+Vor der Korrelationsauswertung wird eine Event-ID-Tabelle aufgebaut:
 
-    correlate_events(events, cases=None) -> CorrelationResult
+- Dieselbe Event-ID mit identischem kanonischem Inhalt wird einmal berücksichtigt.
+- Dieselbe Event-ID mit semantisch abweichendem Inhalt ist ein Integritätsfehler; der ganze Korrelationslauf bricht vor dem Persistieren von Kandidaten ab.
+- Die Vergleichsfunktion nutzt die oben festgelegte Feldnormalisierung. Insbesondere werden host-Whitespace und Host-Schreibweise nicht in verschiedenen Prüfschritten unterschiedlich behandelt.
+- Die Event-ID-Konfliktprüfung darf nicht stillschweigend einen der widersprüchlichen Datensätze auswählen.
 
-CorrelationResult enthält:
-- Findings im unveränderten kanonischen Finding-Contract,
-- interne Finding-Kandidaten mit stabiler Occurrence-Identität,
-- auslösende Event-IDs pro Kandidat,
-- Zähler für übersprungene Events und ausgewertete Fälle.
+## 6. Deterministische Re-Evaluation und Late Events
 
-Die bestehende detectors.engine.evaluate()-API bleibt kompatibel. Ein neuer evidenzreicher Aufruf muss die tatsächlichen Event-IDs jedes qualifizierenden Clusters bereitstellen. Die Finding-Evidenz darf nicht nachträglich aus event_count oder description rekonstruiert werden.
+### 6.1 Verbindliche Re-Evaluation-Strategie
 
-### 6.2 Gruppierung
+Der MVP führt **deterministische Vollauswertung innerhalb einer begrenzten Horizon** aus. Ein globaler event_correlation_state-Status pro Event wird nicht angelegt und nicht als Filter verwendet.
 
-- host ist bei allen MVP-Korrelationsfällen Pflicht und muss nach strip() nicht leer sein.
-- user/src_ip werden vor Verwendung getrimmt.
-- Fehlende oder whitespace-only optionale Werte bilden nie eine gemeinsame Null-Gruppe.
-- Host ist Teil des Korrelationsschlüssels; gleicher Benutzername auf unterschiedlichen Hosts wird nicht zusammengeführt.
-- src_ip ist Netzwerk-Metadatum, kein Nachweis einer Person oder eines Geräts.
-- user-Werte aus sudo_command und user_added haben unterschiedliche Rollen und werden nicht gleichgesetzt.
+Für jeden Lauf:
+1. Alle Trigger-Events im Intervall [evaluation_time - horizon, evaluation_time] laden.
+2. Alle Events im Intervall [evaluation_time - horizon - 600s, evaluation_time] als mögliche Evidenz laden.
+3. Bereits früher korrelierte Events werden nicht herausgefiltert.
+4. Beide MVP-Fälle auf dem vollständigen Zeitbereich erneut auswerten.
+5. Kandidaten über occurrence_key idempotent persistieren.
 
-## 7. Finding-Occurrence und Idempotenz
+Damit werden Trigger ohne Finding nicht endlos als „unverarbeitet“ gespeichert. Ebenso kann ein bereits bekanntes Trigger-Event durch eine später eingetroffene Evidenz erneut ausgewertet werden. Ein Event kann Evidenz in Fall A und unabhängig davon Trigger/Evidenz in einem anderen Vorkommen sein.
 
-### 7.1 Regelidentität bleibt stabil
+### 6.2 Horizon- und Late-Event-Policy
 
-rule_id bezeichnet einen Korrelationsfall, nicht einen Host, Benutzer oder Fenster.
+- Default-Horizon: 3600 Sekunden.
+- Zulässiger Konfigurationsbereich: 60 bis 86400 Sekunden.
+- Maximaler Lookback der MVP-Fälle: 600 Sekunden.
+- Die Trigger-Horizon begrenzt nur, welche Abschluss-Events erneut ausgewertet werden.
+- Die Storage-Abfrage reicht zusätzlich um 600 Sekunden zurück, damit auch Trigger am unteren Horizon-Rand ihren vollständigen Lookback erhalten.
+- Ein verspätet eingetroffenes Event wird dauerhaft gespeichert. Liegt sein Event-Time-Wert innerhalb des Evidenzbereichs eines aktiven Triggers, wird es bei der nächsten Auswertung berücksichtigt.
+- Ein Event mit Event-Time außerhalb der Trigger-Horizon ist kein Trigger mehr. Es kann trotzdem Evidenz eines jüngeren Triggers sein, sofern es innerhalb dessen 300-/600-Sekunden-Lookbacks liegt.
+- Liegt ein verspätetes Abschluss-Event bereits außerhalb der Trigger-Horizon, wird das alte Vorkommen im MVP nicht automatisch wieder geöffnet. Das gespeicherte Event bleibt erhalten; der Lauf zählt bzw. protokolliert solche außerhalb der automatischen Korrelationsreichweite liegenden Events.
+- Es gibt kein Wasserzeichen und keine Behauptung, dass ein Zeitfenster vollständig oder endgültig geschlossen sei. Der Collector liefert derzeit keine belastbare Event-Time-Coverage-Garantie.
 
-Beispiele:
-- temporal_failed_login_then_success
-- temporal_sudo_then_user_added
+## 7. Korrelationsalgorithmus und Ressourcenlimits
 
-Dynamische Host-/User-/Fensterwerte gehören nicht in die öffentliche rule_id.
+### 7.1 Gleiche Zeitstempel ohne erfundene Reihenfolge
 
-### 7.2 Zwei Identitäten unterscheiden
+Events werden pro Korrelationsgruppe nach UTC-Zeitstempel sortiert und in Batches mit exakt gleichem Zeitstempel verarbeitet:
 
-- occurrence_key: identifiziert einen logischen Befund für Regel + Host + typisierten Gruppierungsschlüssel + Zeitfenster bzw. Abschluss-Event.
-- evidence_fingerprint: SHA-256 über die sortierte, eindeutig serialisierte Menge der tatsächlich auslösenden Event-IDs.
+1. Lookback-Zustand anhand der vorherigen Zeitstempel aktualisieren und abgelaufene Evidenz entfernen.
+2. Alle Trigger dieses Zeitstempel-Batches gegen ausschließlich strikt frühere Evidenz bewerten.
+3. Erst danach die Evidenz-Events des aktuellen Zeitstempel-Batches in den Zustand aufnehmen.
 
-Diese beiden Schlüssel lösen unterschiedliche Probleme:
-- Derselbe Event-Satz im selben Vorkommen muss beim Replay identisch bleiben.
-- Neue verspätete Evidenz kann dasselbe Vorkommen erweitern, ohne ein zweites unabhängiges Vorkommen vorzutäuschen.
+Ein Event derselben Zeitstempelgruppe kann somit nicht als „vorher“ für ein anderes Event derselben Gruppe gelten. Es wird keine künstliche Reihenfolge aus Event-ID, Einlesereihenfolge oder SQL-Reihenfolge konstruiert.
 
-Die Datenbank muss ein Vorkommen eindeutig machen und seine Event-Evidenz separat speichern. Das genaue Verhalten bei Evidence-Updates ist eine offene Entscheidung:
-- bestehendes Finding aktualisieren und event_count/Evidenz erweitern,
-- oder Revisionen für ein Vorkommen speichern.
+### 7.2 Sliding-Window-Algorithmus
 
-Für den MVP ist kein Incident-Lifecycle mit automatischer Kausalitätszusammenführung vorgesehen.
+- Gruppen und Events werden einmal sortiert.
+- Je Gruppe wird eine Queue/Deque der aktuell gültigen Evidenz geführt.
+- Beim Fortschreiten der Event-Time werden ältere Evidenzeinträge aus der Queue entfernt.
+- Ein Trigger materialisiert nur die Evidenz aus seiner aktiven Queue bzw. dem bereits bekannten gültigen Zeitbereich; die gesamte Gruppenliste wird nicht für jeden Trigger erneut gescannt.
+- Die Laufzeit ist O(n log n + Σw_i), wobei n die Events des Laufs und w_i die tatsächlich ausgegebenen Evidenz-Links je Kandidat bezeichnet.
+- Die Implementierung muss Benchmarks mit vielen Triggern und stark überlappenden Fenstern enthalten. Die Komplexitätsaussage darf nicht besser sein als der tatsächlich implementierte Code.
 
-### 7.3 Alert-Idempotenz
+### 7.3 Harte Ressourcenlimits
 
-Ein identisches Vorkommen darf beim Wiederholungslauf keinen zweiten Telegram-Alarm auslösen. Ob ein Evidence-Update eine neue Benachrichtigung auslöst, muss separat festgelegt werden. Default-Empfehlung: keine erneute Nachricht bei bloßer Evidenzerweiterung; der aktuelle Stand wird in Storage/Dashboard aktualisiert.
+MVP-Default-Limits:
 
-## 8. Korrelationsfälle für den MVP
+- maximal 100.000 geladene Events pro Korrelationslauf,
+- maximal 10.000 FindingCandidates pro Lauf,
+- maximal 10.000 Evidenz-Links pro Kandidat,
+- maximal 1.000.000 Evidenz-Links insgesamt pro Lauf.
 
-Fall C des DS-B-Vorschlags wird nicht in den ersten Korrelator aufgenommen, da er stark mit der bestehenden YAML-Regel distributed_ssh_failures überlappt. Eine mögliche Host-Härtung der vorhandenen Regel wird separat behandelt.
+Wird ein Limit überschritten:
+- Korrelationslauf mit einem expliziten Capacity-Error abbrechen,
+- keine teilweise Finding-/Evidence-Aktualisierung persistieren,
+- Diagnosezähler und Fehlerstatus ausgeben,
+- nächsten Lauf mit unveränderten gespeicherten Events erneut versuchen oder Konfiguration nach Review anpassen.
 
-### 8.1 Fall A – fehlgeschlagene Logins mit anschließendem Erfolg
+Es ist unzulässig, Evidenz stillschweigend abzuschneiden oder ein unvollständiges Finding als vollständig auszugeben.
 
-- Actions: login_failed, login_success.
-- Schlüssel: (host, user), beide nicht leer.
-- Zeitfenster: gleitendes Lookback von 300 Sekunden, am login_success verankert.
-- Reihenfolge: jeder berücksichtigte login_failed-Zeitstempel liegt strikt vor dem login_success-Zeitstempel.
-- Mindestbedingungen: mindestens fünf login_failed-Events innerhalb des Lookbacks und ein login_success als Abschlussereignis.
-- Identische Zeitstempel zwischen failure und success begründen keine Reihenfolge und lösen den Fall nicht aus.
-- Fehlender/leerstring user: Event wird für diesen Fall ausgelassen; im MVP kein Fallback auf src_ip.
-- Host-übergreifende Gruppierung ist ausgeschlossen.
-- Severity höchstens medium.
-- Beschreibung muss auf gehäufte fehlgeschlagene Loginversuche mit anschließendem erfolgreichen Login für denselben Host/Benutzer beschränkt bleiben. Keine Aussage über denselben Client, dieselbe Sitzung oder erfolgreiche Kompromittierung.
+## 8. FindingCandidate, Occurrence-Identität und Persistenz
 
-### 8.2 Fall B – sudo-Aktivität gefolgt von Kontoanlage auf demselben Host
-
-- Actions: sudo_command, user_added.
-- Schlüssel: host; nicht user.
-- Zeitfenster: gleitender Lookback von 600 Sekunden, am user_added-Abschlussereignis verankert.
-- Reihenfolge: sudo_command-Zeitstempel liegt strikt vor user_added.
-- Mindestbedingungen: mindestens ein sudo_command und ein user_added innerhalb des Lookbacks.
-- user bei sudo_command und user_added wird nicht als gleiche Identität interpretiert; die Werte sind Rollen verschiedener Art.
-- Fehlender Host: Event wird ausgelassen.
-- Severity im MVP höchstens low.
-- Beschreibung: sudo-Aktivität und Kontoanlage wurden auf demselben Host in engem zeitlichem Abstand beobachtet. Keine Aussage, dass der sudo-Benutzer das Konto angelegt hat oder dass eine Persistenzmaßnahme vorliegt.
-
-### 8.3 Nicht-MVP – mehrere Quell-IPs bei Loginfehlern
-
-Die bestehende Phase-7-Regel distributed_ssh_failures prüft bereits fehlgeschlagene Logins gegen denselben Benutzer mit mehreren src_ip-Werten in 300 Sekunden. Die derzeitige Gruppierung ist nicht host-spezifisch.
-
-Eine zweite fast identische Phase-9-Regel wird zunächst nicht hinzugefügt. Eine mögliche Host-Härtung ist eine separate Änderung der YAML-Regelbasis mit Positiv-/Negativtests, NAT-Fällen und unabhängiger Review-Freigabe.
-
-## 9. Zeitsemantik und verspätete Events
-
-### 9.1 Event-Time
-
-- Alle Event-Zeitstempel werden mit explizitem Offset validiert und nach UTC normalisiert.
-- Sortierung erfolgt nach Event-Time, nicht nach Einlese- oder Insert-Reihenfolge.
-- Identische Zeitstempel liefern keine beweisbare Reihenfolge für sequenzielle Fälle.
-- Gleiche Event-Time-Werte innerhalb derselben Action können gezählt werden.
-- Die aktuelle RFC3164-Jahres-/UTC-Heuristik bleibt eine bekannte Quelle für Zeitunsicherheit.
-
-### 9.2 Late Events
-
-Alle vollständig eingelesenen Events werden dauerhaft gespeichert, auch wenn sie für eine bereits alte Korrelation eintreffen.
-
-Vor Implementierung muss eine Re-Evaluation-Horizon/Wasserzeichen-Policy festgelegt werden:
-- Welche Zeitbereiche werden nach einem neuen oder verspäteten Event erneut ausgewertet?
-- Was passiert mit Events außerhalb dieser Horizon?
-- Wie wird angezeigt/gezählt, dass ein Event gespeichert, aber nicht mehr automatisch korreliert wurde?
-- Welche Uhr/Zeitbasis ist maßgeblich und wie wird die RFC3164-Zeitheuristik berücksichtigt?
-
-Keine stillschweigende Verwerfung verspäteter Events. Keine Aussage, ein Fenster sei endgültig geschlossen, solange kein überprüfbares Wasserzeichen definiert ist.
-
-## 10. Adversarial- und Abnahmetests
-
-Die folgenden Tests sind Muss-Kriterien, ergänzt um konkrete DB-/Cursor-Tests aus dem DS-A-Review.
-
-### 10.1 Korrelations-Tests
-
-- Gleicher user auf zwei Hosts darf nicht gruppiert werden.
-- Identische Events mit unterschiedlichen UTC-Offsets, aber gleichem Zeitpunkt werden korrekt normalisiert.
-- Sequenz über 300-/600-Sekunden-Grenze wird entsprechend der gleitenden Lookback-Semantik bewertet.
-- Gleiche Zeitstempel zwischen benötigten Actions erzeugen kein sequenzielles Finding.
-- user=None, "", " " und src_ip=None, "", " " bilden keine Null-Gruppe.
-- Gleiche NAT-/Proxy-IP darf nicht als eindeutige Personen-/Geräteidentität beschrieben werden.
-- Routine-Admin-/Wartungssequenzen erzeugen höchstens die definierte niedrige Severity bei Fall B.
-- Ein wiederholter Korrelationslauf erzeugt kein zweites Finding für dasselbe Vorkommen.
-- Ein verspätetes Event innerhalb der gewählten Horizon aktualisiert das betroffene Vorkommen entsprechend der festgelegten Update-Policy.
-- Ein Event außerhalb der Horizon wird gespeichert und folgt der festgelegten Late-Event-Policy.
-- Die Finding-Beschreibung behauptet keine Sitzung, Ursache oder Täterschaft.
-
-### 10.2 Cursor-/Storage-Tests
-
-- Neustart unmittelbar vor und nach Commit.
-- Replay derselben generation_id/Offset/Hash liefert dieselbe gespeicherte Event-ID.
-- Zwei identische Rohzeilen an verschiedenen Offsets bleiben zwei Events.
-- Gleiche Quellposition mit anderem Hash führt zu Integritätsfehler und Cursor-Rollback.
-- Rotation erzeugt neue Generation und keine Unique-Kollision.
-- Copytruncate bei gleichbleibendem Inode erzeugt neue Generation.
-- Unvollständige letzte Zeile wird nicht verarbeitet; spätere Vervollständigung wird genau einmal verarbeitet.
-- CRLF, LF, ungültiges UTF-8 und überlange Zeile bewahren korrekte Byte-Offsets.
-- Zwei Worker mit gleichem erwarteten Cursor können nicht beide Fortschritt committen.
-- Ein fehlgeschlagener Quellzuordnungs-Insert hinterlässt kein Event-Orphan.
-- DB-Lock-Timeout rollt zurück und ist retrybar.
-- Foreign-Key-Check bleibt sauber.
-
-### 10.3 Migrations- und Contract-Tests
-
-- Leere Datenbank aus dem alten Schema wird migriert.
-- Befüllte alte Datenbank wird migriert; alle bestehenden Events und Findings bleiben inhaltlich erhalten.
-- Event-JSON bleibt exakt bei den bestehenden Feldern und Actions.
-- Finding-JSON bleibt exakt bei den bestehenden fünf Feldern.
-- Snapshot-Collector-Verhalten und bestehende YAML-Regeln behalten ihre Regressionstests.
-- CI bleibt auf Python 3.11, 3.12 und 3.13 grün, inklusive compileall und Dashboard-App-Tests.
-
-## 11. Offene Entscheidungen – Freigabeblocker
-
-Folgende Punkte sind nicht ausreichend durch die eingereichten Entwürfe beantwortet und müssen vor Implementierung entschieden werden:
-
-1. **Datei-Rotation:** Alte Dateigeneration bis EOF weiterverarbeiten oder eine genau dokumentierte Verlustgrenze akzeptieren?
-2. **Copytruncate-Erkennung:** Welche Kombination aus Dateiidentität, Größe, letztem Byte-Bereich und Hash löst sicher eine neue Generation aus?
-3. **Ingestion-Transaktion:** Batchgröße und Fehlerbehandlung bei partiellen Zeilen-/Batchfehlern.
-4. **Cursor-Parallelität:** Single-Worker-only oder Lease-Modell? MVP empfiehlt Single-Worker plus Compare-and-Swap.
-5. **Late-Event-Horizon:** konkrete Dauer und Wasserzeichen-Definition.
-6. **Occurrence-Update:** vorhandenes Finding aktualisieren oder Revisionen speichern?
-7. **Alert-Verhalten:** nur Erstmeldung oder zusätzliche Benachrichtigung bei neuer Evidenz?
-8. **Wartung/Automation:** Reicht für Fall B die Severity-Begrenzung auf low und klare Sprache, oder ist ein Maintenance-Filter vor dem MVP erforderlich?
-9. **Phase-7-Regel:** Wird distributed_ssh_failures separat host-aware gehärtet oder bleibt sie unverändert?
-10. **Rotation/Audit-Aufbewahrung:** Aufbewahrungsfrist für log_source_generations und finding_events.
-
-## 12. Freigabestatus
-
-Phase 9 bleibt **nicht freigegeben**.
-
-Die eingereichten Entwürfe sind eine brauchbare Diskussionsgrundlage, aber die GRK-A- und GRK-B-Rückmeldungen identifizieren echte offene Architektur- und False-Positive-Risiken. Die Punkte aus Abschnitt 11 müssen entschieden und in dieser Spezifikation geschlossen werden. Danach folgt eine erneute unabhängige Review-Runde. Erst mit deren Freigabe darf die Implementierung auf Feature-Branches beginnen.
-
-
-## 13. Nachtrag nach den überarbeiteten DS-A-/DS-B-Einreichungen (25.12.2026)
-
-Die zweite Entwurfsrunde hat folgende Punkte konkretisiert:
-
-- DS-A schlägt nun log_generations, log_cursors, event_sources, source_locks, Compare-and-Swap und eine DetectorResult-Evidenzschnittstelle vor.
-- DS-B verwendet nur noch Fall A (Loginfehler → Erfolg) und Fall B (sudo → Kontoanlage), entfernt Fall C und führt occurrence_key/evidence_fingerprint getrennt ein.
-- Beide Entwürfe stimmen darin überein, dass der öffentliche Event- und Finding-Vertrag unverändert bleibt und rule_id stabil sein muss.
-
-### 13.1 Noch nicht geschlossene Punkte
-
-**Storage / Cursor**
-- event_sources braucht explizite start_offset und end_offset.
-- finding_events muss die auslösenden Event-IDs dauerhaft dem Finding zuordnen.
-- Copytruncate muss über den Hash des zuletzt committeten Bytebereichs geprüft werden; ein Hash „am nächsten byte_offset“ ist nicht ausreichend.
-- log_generations und event_sources benötigen eine zusammengesetzte Source-/Generation-Integrität.
-- cursor_events wurde als Audit-Log erwähnt, aber nicht mit Schema definiert.
-- error muss nach dem Rollback in separater Transaktion protokolliert werden.
-- max_line_bytes darf nicht zu einem permanent blockierten Collector durch eine einzelne überlange Zeile führen, ohne dass dieses Verhalten ausdrücklich entschieden ist.
-- Lease-Schema und Worker-Recovery sind zu vervollständigen.
-- DB-Lock-Timeout bleibt retrybar und ist nicht mit einem Integritätsfehler gleichzusetzen.
-
-**Korrelation**
-- occurrence_key muss die trigger_event_id enthalten, damit unterschiedliche Events mit identischem Sekunden-Zeitstempel nicht kollidieren.
-- Die Evidenzmenge muss exakt definiert werden.
-- Bei Fall B darf ein fehlender user-Wert nicht automatisch die host-/zeitbasierte Korrelation verhindern, da user kein Gruppierungsschlüssel ist.
-- Der optionale watermark_utc-Parameter ist ohne verlässliche Event-Time-Coverage aus dem Collector nicht ausreichend begründet.
-- Der Korrelator soll ausschließlich dauerhaft gespeicherte Events mit stabilen IDs auswerten, nicht wiederholt neu geparste Snapshot-Events.
-
-**Gemeinsame Schnittstelle**
-Vorgeschlagen ist eine einheitliche interne FindingCandidate-Struktur:
-
-    finding: Finding
-    occurrence_key: str
-    evidence_event_ids: tuple[str, ...]
-    evidence_fingerprint: str
-
-occurrence_key basiert auf Formatversion, stabiler rule_id, Host, typisiertem Gruppierungskontext und trigger_event_id. evidence_fingerprint basiert auf rule_id und der sortierten Evidenz-ID-Menge.
-
-Bei gleicher occurrence_key:
-- gleicher Evidence-Fingerprint: No-op.
-- geänderter Evidence-Fingerprint: bestehendes Finding und finding_events-Evidenz aktualisieren; detected_at bleibt unverändert.
-
-### 13.2 Status
-
-Die überarbeiteten Einreichungen sind gute Spezifikationsgrundlagen, aber noch nicht final abgestimmt. Die Auflagen sind in PHASE9_REVISED_SUBMISSIONS_REVIEW.md festgehalten. Phase 9 bleibt für Implementierung gesperrt. GRK-A und GRK-B erhalten den finalen gemeinsamen Stand erst nach Schließung dieser Punkte.
-
-
-## 14. Nachtrag nach der dritten DS-A-/DS-B-Runde
-
-Die dritte Runde hat die wesentlichen Schnittstellenpunkte weitgehend harmonisiert. Die Kandidatenschnittstelle lautet nun:
+### 8.1 Interne Kandidatenschnittstelle
 
     FindingCandidate:
         finding: Finding
@@ -438,56 +344,173 @@ Die dritte Runde hat die wesentlichen Schnittstellenpunkte weitgehend harmonisie
         evidence_event_ids: tuple[str, ...]
         evidence_fingerprint: str
 
-DS-B liefert Kandidaten; DS-A persistiert sie. Die öffentliche Event- und Finding-Struktur bleibt unverändert.
+DS-Bs Korrelationslogik erzeugt FindingCandidates; die Storage-Schicht persistiert sie. Der Event- und Finding-Contract wird nicht verändert.
 
-### 14.1 Noch offene technische Korrekturen
+### 8.2 Stabile Occurrence-Identität
 
-**DS-A**
-- SQL-CHECK für log_generations.final_byte_offset ist falsch herum unvollständig. Er muss aktive Generationen mit final_byte_offset NOT NULL ebenfalls verbieten.
-- Überlange EOF-Zeile darf den Cursor nicht mitten in die logische Zeile verschieben. Discard-Modus bis zum nächsten LF muss persistent sein.
-- Der letzte Transaktionsablauf schreibt FindingCandidates wieder in die Ingestion-TX, während der gemeinsame Entwurf zwei idempotente Stufen vorsieht. Diese Grenze muss vereinheitlicht werden.
-- Lease-Erneuerung muss prüfen, dass die Lease zum Zeitpunkt der Erneuerung noch gültig ist.
-- Lock-Timeout darf die Quelle nicht dauerhaft in einem manuell zu entsperrenden error-Zustand blockieren.
-- Recovery einer umbenannten alten Generation über Neustarts benötigt eine konkrete Policy.
+rule_id bleibt stabil und bezeichnet einen Korrelationsfall, niemals Host, Benutzer oder Fenster.
 
-**DS-B**
-- Trigger-Zeitstempel müssen zwischen evaluation_time_utc - horizon und evaluation_time_utc liegen; Zukunfts-Events dürfen nicht als Trigger dienen.
-- Der Sliding-Window-Pseudocode kopiert/scannt für jedes Trigger-Event erneut group[left:right]. Die Gesamtkomplexität ist dadurch im Worst Case quadratisch bzw. proportional zur gesamten Evidenz-Ausgabemenge; die O(n log n)-Gesamtaussage ist nicht belegt.
-- Event-Provenienz ist im bestehenden Event-Contract nicht erkennbar. Storage-Persistenz muss durch die Aufrufer-/Repository-Schnittstelle sichergestellt werden; Event.validate() kann das nicht feststellen.
-- occurrence_key nutzt aktuell nur die ersten 16 Hex-Zeichen des SHA-256. Vollständigen Digest oder mindestens 128 Bit verwenden.
-- Gesamtzahl der Kandidaten und Evidenz-Verknüpfungen pro Lauf begrenzen.
-- Doppelte Event-IDs mit widersprüchlichem Inhalt explizit behandeln.
+MVP-rule_ids:
+- temporal_failed_login_then_success
+- temporal_sudo_then_user_added
 
-### 14.2 Status
+occurrence_key ist der volle SHA-256-Hexdigest über eine kanonische UTF-8-JSON-Serialisierung mit Formatversion 1 und:
+- stabiler rule_id,
+- normalisiertem host,
+- typisiertem Gruppierungskontext (bei Fall A host + user, bei Fall B nur host),
+- trigger_event_id.
 
-Die Entwürfe von DS-A und DS-B sind für diese gezielte letzte Überarbeitungsrunde freigabefähig, aber noch nicht für die Implementierung oder das abschließende GRK-Review. Nach Schließen dieser Punkte werden GRK-A und GRK-B denselben gemeinsamen Spezifikations-Commit prüfen.
+Die trigger_event_id ist zwingend enthalten. Unterschiedliche Abschluss-Events erzeugen daher unterschiedliche Vorkommen, auch wenn ihre Event-Time identisch ist.
 
+evidence_fingerprint ist der volle SHA-256-Hexdigest über die kanonisch serialisierte, sortierte, eindeutige Menge der tatsächlichen Evidenz-Event-IDs einschließlich des Trigger-Events.
 
-## 15. Nachtrag nach der vierten DS-A-/DS-B-Runde
+### 8.3 Exakte Evidenzmenge
 
-Die vierte Runde behebt wesentliche Fehler:
-- CHECK-Constraint für Generationen korrigiert.
-- Discard-Modus über mehrere Läufe für überlange EOF-Zeilen ergänzt.
-- Ingestion- und Correlation-TX getrennt.
-- Lease-Erneuerung und DB-Lock-Timeout differenziert.
-- Trigger-Horizon beidseitig geschlossen.
-- vollständiger SHA-256 für occurrence_key.
-- Storage-Provenienzschnittstelle und Duplicate-ID-Konflikte beschrieben.
+- Fall A: alle login_failed-Events desselben normalisierten (host, user), deren Event-Time strikt vor dem Trigger liegt und innerhalb des inklusiven 300-Sekunden-Lookbacks liegt, plus das auslösende login_success-Event.
+- Fall B: alle sudo_command-Events desselben normalisierten host, deren Event-Time strikt vor dem Trigger liegt und innerhalb des inklusiven 600-Sekunden-Lookbacks liegt, plus das auslösende user_added-Event.
+- event_count ist die Anzahl der eindeutigen Event-IDs in evidence_event_ids.
+- Die Evidenzmenge wird nicht aus description oder event_count rekonstruiert.
 
-### 15.1 Letzte offene Punkte
+### 8.4 Datenbank-Upsert und spät erweiterte Evidenz
 
-**DS-A**
-- event_correlation_state als globaler Event-Status reicht nicht aus. Er unterscheidet keine Trigger-Verarbeitung je Korrelationsfall, markiert keine Trigger ohne Treffer und kann verspätete Events übersehen lassen, falls nur Events ohne Status an den Korrelator übergeben werden.
-- Für den MVP vorzugsweise alle Trigger innerhalb der Re-Evaluation-Horizon pro Lauf deterministisch aus Storage laden und zusätzlich Lookback-Evidenz bis 600 Sekunden vor der Horizon-Grenze einbeziehen. Bereits korrelierte Events dürfen als Evidenz nicht herausgefiltert werden.
-- Rotation-Recovery muss vor dem Lesen einer alten Generation die gespeicherte Dateiidentität verifizieren. Der alte file_path kann nach Rename bereits auf die neue Datei zeigen. Nicht passende Dateiidentität darf niemals als alte Generation gelesen werden.
+Interne Tabellen:
+- finding_occurrences: occurrence_key UNIQUE, Zuordnung zum kanonischen Finding, rule_id, evidence_fingerprint, first_detected_at und updated_at.
+- finding_events: eindeutige Zuordnung zwischen occurrence_key bzw. Finding-ID und jedem tatsächlichen evidence_event_id.
 
-**DS-B**
-- Materialisierung scannt im Pseudocode weiterhin die ganze Gruppe pro Kandidat. Nur den Bereich [left,right) oder eine eigene sortierte Evidenzliste iterieren; tatsächliche Komplexität und zusätzliche Scan-Limits beschreiben.
-- Identische Zeitstempel sollen als Batch verarbeitet werden: alle Trigger eines Zeitstempels gegen nur strikt frühere Evidenz prüfen; Evidenz dieses Zeitstempels erst danach hinzufügen.
-- Trigger-Horizon und Evidenz-Ladebereich unterscheiden. Trigger: [evaluation_time-horizon, evaluation_time]. Storage muss zusätzlich bis 600 Sekunden vor die Horizon-Grenze laden.
-- UTC-Vergleiche mit Mikrosekundenpräzision ausführen; ISO-8601-Contract darf nicht implizit auf Sekunden abgeschnitten werden.
-- Kanonische Event-Deduplizierung einschließlich host-Normalisierung definieren.
+Bei Persistierung:
+- Neue occurrence_key: kanonisches Finding, Occurrence und vollständige Event-Evidenz in einer Correlation-Transaktion einfügen.
+- Gleiche occurrence_key und gleicher evidence_fingerprint: No-op.
+- Gleiche occurrence_key, aber geänderter evidence_fingerprint: bestehendes Vorkommen aktualisieren und die vollständige Evidenz-Linkmenge ersetzen. event_count entspricht danach der neuen Evidenzmenge.
+- detected_at und first_detected_at bleiben bei Evidence-Updates unverändert.
+- Widersprüchliche Rule-/Host-/Trigger-Zuordnung zur gleichen occurrence_key ist ein Integritätsfehler und rollt die Transaktion zurück.
+- Es gibt im MVP keine automatische Incident-Zusammenführung und keine Löschung bereits persistierter Events.
 
-### 15.2 Status
+### 8.5 Alert-Abgrenzung
 
-Die Entwürfe sind nun sehr weit fortgeschritten, aber noch nicht vollständig widerspruchsfrei. Nach Behebung dieser Punkte kann der integrierte Stand zum abschließenden GRK-Review vorgelegt werden. Phase 9 bleibt weiterhin für Implementierung gesperrt.
+Die Phase-9-Abnahme dedupliziert Finding-Vorkommen und Evidenz in Storage. Sie behauptet keine Exactly-once-Telegram-Zustellung: der vorhandene Telegram-Alerter hat derzeit keine persistente Outbox oder providerseitige Idempotency-Key-Unterstützung.
+
+Die automatische Telegram-Outbox ist deshalb **nicht Teil dieses MVP** und bleibt ein separates Querschnittsarbeitspaket. Phase 9 darf bei einer bloßen Evidenzerweiterung keine neue Finding-Occurrence erzeugen. Eine spätere Alerter-Integration muss die unvermeidbare Crash-Lücke zwischen externer Annahme und lokalem Zustell-Commit ausdrücklich behandeln.
+
+## 9. MVP-Korrelationsfälle
+
+### 9.1 Fall A – fehlgeschlagene Logins mit anschließendem Erfolg
+
+- Actions: login_failed und login_success.
+- Gruppierung: normalisiertes (host, user); beide Werte müssen nicht leer sein.
+- Trigger: jedes login_success innerhalb der Re-Evaluation-Horizon.
+- Lookback: gleitend 300 Sekunden, inklusiver unterer Rand.
+- Reihenfolge: jedes berücksichtigte login_failed muss strikt vor dem login_success liegen.
+- Mindestbedingung: mindestens fünf login_failed-Events.
+- Identische Zeitstempel zwischen failure und success begründen keine Reihenfolge und zählen nicht als vorheriger Fehlschlag.
+- Kein Fallback auf src_ip, wenn user fehlt.
+- Host-übergreifende Gruppierung ist ausgeschlossen.
+- Severity höchstens medium.
+- Beschreibung bleibt auf gehäufte fehlgeschlagene Loginversuche mit anschließendem erfolgreichen Login für denselben Host/Benutzer beschränkt. Keine Aussage über denselben Client, dieselbe Sitzung oder erfolgreiche Kompromittierung.
+
+### 9.2 Fall B – sudo-Aktivität gefolgt von Kontoanlage auf demselben Host
+
+- Actions: sudo_command und user_added.
+- Gruppierung: normalisierter host; user wird ausdrücklich nicht als Gruppierungsschlüssel verwendet.
+- Trigger: jedes user_added innerhalb der Re-Evaluation-Horizon.
+- Lookback: gleitend 600 Sekunden, inklusiver unterer Rand.
+- Reihenfolge: jedes berücksichtigte sudo_command muss strikt vor dem user_added liegen.
+- Mindestbedingung: mindestens ein sudo_command.
+- Fehlende user-Werte verhindern diesen Fall nicht.
+- Identische Zeitstempel begründen keine Reihenfolge.
+- Severity im MVP höchstens low.
+- Beschreibung: sudo-Aktivität und Kontoanlage wurden auf demselben Host in engem zeitlichem Abstand beobachtet. Keine Aussage, dass der sudo-Benutzer das Konto angelegt hat oder dass eine Persistenzmaßnahme vorliegt.
+- Es gibt im MVP keinen Maintenance-Filter. Der Event-Contract enthält keine ausreichende Actor-/Maintenance-Information für eine verlässliche Unterdrückung legitimer Admin-Sequenzen. Die niedrige Severity und zurückhaltende Sprache begrenzen die Aussage, verhindern aber nicht jedes False Positive.
+
+### 9.3 Nicht-MVP – mehrere Quell-IPs bei Loginfehlern
+
+Die bestehende Phase-7-Regel distributed_ssh_failures prüft bereits fehlgeschlagene Logins desselben Benutzers über mehrere src_ip-Werte innerhalb von 300 Sekunden. Die derzeitige Gruppierung ist nicht host-spezifisch.
+
+Eine zweite fast identische Phase-9-Regel wird nicht hinzugefügt. Eine mögliche Host-Härtung der vorhandenen YAML-Regel ist ein separates Arbeitspaket mit NAT-Fällen, Positiv-/Negativtests und eigenständiger Review-Freigabe.
+
+## 10. Transaktionsgrenzen und Fehlerverhalten der Korrelation
+
+- Ingestion und Korrelation sind getrennte Transaktionsstufen.
+- Ein Crash nach Ingestion, aber vor Korrelation, führt beim nächsten Lauf zur erneuten deterministischen Auswertung des gespeicherten Zeitbereichs.
+- Finding, Occurrence und alle zugehörigen finding_events werden in einer einzigen Correlation-Transaktion geschrieben.
+- Kein globaler event_correlation_state-Filter wird beim Laden oder Bewerten benutzt.
+- Ein Capacity-Error, Event-ID-Konflikt oder DB-Fehler persistiert keine Teilmenge von Finding-Updates.
+- Ein erneuter Lauf mit denselben gespeicherten Events erzeugt dieselben occurrence_keys und evidence_fingerprints.
+- Das Korrelations-Ergebnis muss Diagnosezähler ausgeben: geladene Events, Trigger im Horizon, wegen fehlender Pflichtfelder übersprungene Events, Zukunfts-Events, Kandidaten, Evidenz-Links und Capacity-Errors.
+
+## 11. Verbindliche Abnahmetests
+
+### 11.1 Cursor, Rotation und Storage
+
+- Migration einer leeren alten Datenbank.
+- Migration einer befüllten alten Datenbank; alle bestehenden Events und Findings bleiben inhaltlich erhalten.
+- Foreign Keys sind auf jeder verwendeten Verbindung aktiv; PRAGMA foreign_key_check bleibt sauber.
+- Event, event_sources und Cursor werden gemeinsam committet oder gemeinsam zurückgerollt.
+- Replay derselben generation_id/Offset/Hash liefert dieselbe gespeicherte Event-ID.
+- Derselbe Rohtext an unterschiedlichen Offsets bleibt zwei Events.
+- Dieselbe Quellposition mit anderem Hash führt zu Integritätsfehler und Cursor-Rollback.
+- Zwei Worker mit derselben erwarteten cursor_version können nicht beide Fortschritt committen.
+- Rotationstest: auth.log teilweise lesen, zu auth.log.1 umbenennen, neue auth.log anlegen und Prozess neu starten. Die alte Generation wird ausschließlich über Identitäts- und Checkpoint-Match geöffnet; neue auth.log startet als neue Generation bei Offset 0.
+- Wenn die alte Rotationsdatei nicht gefunden oder nicht eindeutig identifiziert wird, wird generation_lost auditiert; die neue aktive Datei wird niemals als alte Generation gelesen.
+- Copytruncate bei gleichbleibendem Inode wird bei kleinerer Dateigröße oder Checkpoint-Mismatch erkannt und startet neue Generation.
+- Die dokumentierte Copytruncate-Grenze bei identischem Checkpoint wird als bekannte Limitierung in Tests/Docs sichtbar gehalten.
+- Unvollständige letzte Zeile unterhalb des Byte-Limits wird nicht verarbeitet; spätere Vervollständigung wird genau einmal verarbeitet.
+- Überlange EOF-Zeile: Discard-Zustand bleibt über Neustart erhalten; die Zeile wird bis LF verworfen; nachfolgende vollständige Zeilen werden korrekt verarbeitet.
+- LF, CRLF, ungültige UTF-8-Bytes und Byte-Offsets werden korrekt getestet.
+- Hash umfasst exakt Rohzeile einschließlich Zeilenabschluss.
+- Ein DB-Lock-Timeout ist retrybar und lässt den Cursor unverändert.
+- Fehlgeschlagener Quellzuordnungs-Insert hinterlässt kein Event-Orphan.
+
+### 11.2 Korrelation
+
+- Gleicher user auf zwei Hosts darf nicht gruppiert werden.
+- Host-Whitespace und Host-Schreibweise werden in Gruppierung und Duplicate-ID-Prüfung gleich normalisiert.
+- User wird getrimmt, aber nicht casefolded.
+- Identische UTC-Zeitpunkte mit unterschiedlichen ISO-Offsets werden als derselbe Zeitstempel behandelt.
+- Mikrosekunden bleiben bei Sortierung, Boundaries und Duplicate-ID-Prüfung erhalten.
+- Case-A-Lookback-Grenze bei exakt 300 Sekunden ist inklusiv; knapp außerhalb zählt nicht.
+- Case-B-Lookback-Grenze bei exakt 600 Sekunden ist inklusiv; knapp außerhalb zählt nicht.
+- Gleichzeitige failure/success- bzw. sudo/user_added-Zeitstempel erzeugen keine Sequenz.
+- Alle Trigger desselben Zeitstempel-Batches sehen dieselbe Evidenzmenge aus strikt früheren Zeitstempeln.
+- Fehlende, leere und whitespace-only Host-/User-Werte bilden keine Null-Gruppe.
+- Fall B funktioniert auch bei fehlendem user.
+- Ein Event außerhalb der Trigger-Horizon wird nicht als Trigger ausgewertet, kann aber Evidenz für einen jüngeren Trigger sein, wenn es im Lookback liegt.
+- Ein Event außerhalb des gesamten Ladebereichs bleibt gespeichert und wird nicht als automatisch korreliert dargestellt.
+- Ein verspätetes Event innerhalb des Evidenz-Lookbacks aktualisiert denselben occurrence_key und dessen Evidenzmenge.
+- Gleiche Event-ID mit identischem normalisiertem Inhalt zählt einmal; gleiche ID mit abweichendem Inhalt bricht den Lauf ab.
+- Der vollständige SHA-256-Digest wird für occurrence_key und evidence_fingerprint verwendet.
+- evidence_event_ids enthält exakt die in Abschnitt 8.3 definierte Menge; event_count ist deren Anzahl.
+- Derselbe Lauf zweimal erzeugt beim zweiten Lauf keine neue Occurrence und keinen Evidence-Write.
+- Capacity-Limits brechen den Lauf ohne teilweise Persistierung ab.
+- Starke Überlappung vieler Trigger wird mit Benchmark getestet; Implementierung scannt nicht die vollständige Gruppe für jeden Trigger erneut.
+- Fall-B-Text behauptet keine Täterschaft/Kausalität und Severity überschreitet nie low.
+- Finding-/Event-JSON bleiben exakt auf ihren bestehenden Contracts.
+
+### 11.3 Regression und CI
+
+- Alle bestehenden Phase-0–8-Tests bleiben grün.
+- Python 3.11, 3.12 und 3.13.
+- pytest, compileall und Streamlit AppTest für alle sechs Dashboard-Seiten.
+- Snapshot-Collector und bestehende YAML-Regeln behalten ihre bisherigen Regressionstests.
+
+## 12. Bewusste Grenzen und getrennte Folgearbeiten
+
+1. **Collector-Coverage:** Der bestehende Collector ist derzeit Snapshot-only. Phase 9 ergänzt eine Cursor-API, aber noch keinen permanenten Daemon und keine vollständige PC-Telemetrie.
+2. **Copytruncate:** Identische Dateiidentität, Größe und geprüfter Checkpoint können einen sehr schnellen truncate-and-rewrite-Fall ununterscheidbar machen. Diese Grenze bleibt dokumentiert.
+3. **Event-Time:** RFC3164-Zeitstempel enthalten kein Jahr/keine Zone; die bestehende Heuristik bleibt eine Unsicherheitsquelle.
+4. **Maintenance/Intent:** Fall B kann legitime Administration erfassen; niedrige Severity und zurückhaltende Beschreibung sind keine perfekte False-Positive-Vermeidung.
+5. **Alert-Outbox:** Exactly-once-Telegram-Zustellung ist ohne persistente Outbox und providerseitige Idempotenz nicht gewährleistet. Outbox bleibt separat.
+6. **Retention/Backup:** Aufbewahrungsfristen, Bereinigung und getesteter Backup-/Restore-Ablauf bleiben separate Betriebsentscheidungen.
+7. **Dauerbetrieb:** Scheduler/Daemon und End-to-End-Betrieb werden erst nach Freigabe der API-/Storage-Bausteine separat geplant.
+
+## 13. Freigabestatus und Implementierungs-Gates
+
+Phase 9 ist weiterhin **nicht zur Implementierung freigegeben**.
+
+Reihenfolge:
+1. GRK-A prüft Architektur, Datenmodell, Transaktionen, Migration, Cursor-/Rotation-Recovery und Contract-Kompatibilität.
+2. GRK-B prüft adversarial False Positives, Host-/User-Grenzen, Zeitsemantik, Late Events, Replay, Ressourcenlimits und Race-/Recovery-Fälle.
+3. Beide Reviewer prüfen exakt denselben Commit und liefern konkrete P0/P1/P2-Befunde mit Tests oder Gegenbeispielen.
+4. Projektleitung konsolidiert die Befunde und entscheidet über die Freigabe.
+5. Erst danach dürfen getrennte Implementierungs-PRs für Cursor/Storage, Correlator und Integration beginnen.
+
+Die früheren DS-A-/DS-B-Review-Dokumente bleiben als Historie erhalten. Für die abschließende Prüfung ist ausschließlich diese Fassung maßgeblich; ältere offene Formulierungen gelten als superseded, soweit sie diesem Vertrag widersprechen.
