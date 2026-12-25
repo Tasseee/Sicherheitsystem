@@ -32,7 +32,7 @@ jobs:
       - name: Run test suite
         run: pytest -v
       - name: Compile Python modules
-        run: python -m compileall -q src dashboard tests
+        run: python -m compileall -q src dashboard tests scripts
       - name: Smoke-test all dashboard pages
         run: |
           python - <<'PY'
@@ -82,7 +82,9 @@ jobs:
             "scripts/install_windows_autostart.ps1",
             "scripts/start_mini_soc.ps1",
             "scripts/stop_mini_soc.ps1",
-            "scripts/uninstall_windows.ps1"
+            "scripts/uninstall_windows.ps1",
+            "scripts/run_windows_collector_task.ps1",
+            "scripts/run_windows_dashboard_task.ps1"
           )
           foreach ($file in $files) {
             $tokens = $null

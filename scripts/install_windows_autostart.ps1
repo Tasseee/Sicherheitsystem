@@ -23,4 +23,3 @@ foreach ($item in $TaskNames) {
 }
 
 & (Join-Path $PSScriptRoot "start_mini_soc.ps1")
-if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "Mini-SOC-Aufgaben konnten nicht gestartet werden." }

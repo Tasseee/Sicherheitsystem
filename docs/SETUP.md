@@ -156,7 +156,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop_mini_soc.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\uninstall_windows.ps1
 ~~~
 
-stop_mini_soc.ps1 beendet nur Prozesse, deren PID, Python-Pfad und Kommandozeile zu Mini-SOC passen. uninstall_windows.ps1 entfernt den Autostart und beendet Mini-SOC, lässt Repository und Datenbank aber bestehen. Hintergrundlogs und PID-Dateien liegen unter %LOCALAPPDATA%\MiniSOC\Runtime.
+Collector und Dashboard werden als getrennte, lang laufende Aufgaben MiniSOC-Collector und MiniSOC-Dashboard verwaltet. stop_mini_soc.ps1 stoppt beide Aufgaben. uninstall_windows.ps1 entfernt die Aufgaben und stoppt sie, lässt Repository und Datenbank aber bestehen. Laufzeitprotokolle liegen unter %LOCALAPPDATA%\MiniSOC\Runtime und werden je Komponente auf die letzten zehn Dateien begrenzt.
 
 Der Installer fordert keine Administratorrechte an, ändert keine Firewall-Regeln und aktiviert keine Audit-Unterkategorien. Sind die Security/System-Leserechte nicht vorhanden, muss die Berechtigung gezielt eingerichtet werden; der Installer bricht zuvor ab. Der einmalige Testlauf speichert beim Erststart bis zu max_batch_records aktuelle Ereignisse pro aktiviertem Kanal in der lokalen SQLite-Datenbank. Optionale PowerShell- und Netzwerkereignisse bleiben standardmäßig deaktiviert.
 

@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop_mini_soc.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\uninstall_windows.ps1
 ~~~
 
-Die Installation benötigt normalen Netzwerkzugriff für pip. Sie fordert keine pauschalen Administratorrechte an, ändert keine Firewall-Regeln und aktiviert keine optionalen Audit-Richtlinien. Wenn Windows das Lesen des Security-Kanals verweigert, bricht der Installer vor der Autostart-Einrichtung ab und zeigt den betroffenen Kanal. Der einmalige Collector-Lauf kann beim ersten Start bis zu 100 aktuelle Events pro Kanal in data/soc.db speichern. Logs des Hintergrundbetriebs liegen unter %LOCALAPPDATA%\MiniSOC\Runtime.
+Die Installation benötigt normalen Netzwerkzugriff für pip. Sie fordert keine pauschalen Administratorrechte an, ändert keine Firewall-Regeln und aktiviert keine optionalen Audit-Richtlinien. Wenn Windows das Lesen des Security-Kanals verweigert, bricht der Installer vor der Autostart-Einrichtung ab und zeigt den betroffenen Kanal. Der einmalige Collector-Lauf kann beim ersten Start bis zu 100 aktuelle Events pro Kanal in data/soc.db speichern. Die beiden Aufgaben werden separat durch den Windows-Aufgabenplaner verwaltet. Logs liegen unter %LOCALAPPDATA%\MiniSOC\Runtime.
 
 Die automatische Aufgabe läuft im Kontext deines Benutzers und startet nach der Anmeldung, nicht vor der Windows-Anmeldung. Der CI-Test prüft die PowerShell-Syntax und die Windows-Collector-Tests; die Berechtigungen und tatsächliche Ereignisverfügbarkeit auf deinem PC werden erst durch den Installationslauf geprüft.
 
