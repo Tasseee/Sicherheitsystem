@@ -259,11 +259,10 @@ def test_evidence_update_failure_after_delete_rolls_back_old_links(tmp_db):
 
     with db._get_conn() as connection:
         connection.execute(
-            """CREATE TRIGGER fail_new_evidence
-               BEFORE INSERT ON finding_events
-               WHEN NEW.event_id = ?
-               BEGIN SELECT RAISE(ABORT, 'injected evidence write failure'); END""",
-            (late_evidence.id,),
+            f"""CREATE TRIGGER fail_new_evidence
+                BEFORE INSERT ON finding_events
+                WHEN NEW.event_id = '{late_evidence.id}'
+                BEGIN SELECT RAISE(ABORT, 'injected evidence write failure'); END"""
         )
 
     with pytest.raises(sqlite3.IntegrityError):
@@ -290,7 +289,7 @@ def test_finding_occurrence_rule_and_trigger_cannot_change(tmp_db):
         occurrence_key=candidate.occurrence_key,
         evidence_event_ids=candidate.evidence_event_ids,
         evidence_fingerprint=candidate.evidence_fingerprint,
-        trigger_event_id=str(uuid4()),
+        trigger_event_id=failures[0].id,
     )
     with pytest.raises(CorrelationPersistenceError):
         persist_finding_candidates([wrong])
