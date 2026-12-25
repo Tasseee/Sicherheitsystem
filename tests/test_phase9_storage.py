@@ -374,3 +374,44 @@ def test_stale_cursor_worker_loses_cas_without_partial_writes(tmp_db, tmp_path):
     assert phase9.get_generation(generation["generation_id"])["cursor_version"] == 1
     assert phase9.get_generation(generation["generation_id"])["byte_offset"] == len(raw)
     assert len(db.get_recent_events(10)) == 1
+
+
+@pytest.mark.parametrize("candidate_mode", ["missing", "wrong_identity", "checkpoint_mismatch"])
+def test_rotation_without_identity_and_checkpoint_match_marks_generation_lost(
+    tmp_db, tmp_path, candidate_mode
+):
+    active = tmp_path / "auth.log"
+    rotated = tmp_path / "auth.log.1"
+    unlisted = tmp_path / "auth.log.unlisted"
+    first_line = _line("14:03:22")
+    active.write_bytes(first_line)
+    initial = collect_since_cursor("auth-main", str(active))
+    old_generation_id = initial["active_generation_id"]
+
+    if candidate_mode == "missing":
+        active.rename(unlisted)
+    elif candidate_mode == "wrong_identity":
+        active.rename(unlisted)
+        rotated.write_bytes(first_line)  # same bytes, different inode/file identity
+    else:
+        active.rename(rotated)
+        rotated.write_bytes(
+            _line("14:03:22", "Failed password for root from 203.0.113.9 port 22 ssh2")
+        )  # same path/inode, but the committed checkpoint has changed
+
+    active.write_bytes(_line(
+        "14:03:23",
+        "Accepted password for alice from 203.0.113.2 port 22 ssh2",
+    ))
+    result = collect_since_cursor("auth-main", str(active))
+
+    old_generation = phase9.get_generation(old_generation_id)
+    assert result["active_generation_id"] != old_generation_id
+    assert old_generation["status"] == "lost"
+    assert result["draining"][0]["status"] == "lost"
+    assert any(
+        item["event_type"] == "generation_lost"
+        and item.get("generation_id") == old_generation_id
+        for item in phase9.get_audit_entries("auth-main")
+    )
+    assert result["active"]["inserted"] == 1

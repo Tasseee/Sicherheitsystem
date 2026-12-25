@@ -293,3 +293,93 @@ def test_finding_occurrence_rule_and_trigger_cannot_change(tmp_db):
     )
     with pytest.raises(CorrelationPersistenceError):
         persist_finding_candidates([wrong])
+
+
+def test_case_b_lookback_lower_boundary_is_inclusive(tmp_db):
+    trigger_time = EVAL - timedelta(seconds=1)
+    sudo = make_event("sudo_command", trigger_time - timedelta(seconds=600))
+    added = make_event("user_added", trigger_time, user=None)
+    save([sudo, added])
+    candidates = correlate_events(load_all(), EVAL)
+    assert len(candidates) == 1
+    assert candidates[0].finding.rule_id == RULE_SUDO_ACCOUNT_SEQUENCE
+
+
+def test_case_b_sudo_just_outside_lookback_does_not_count(tmp_db):
+    trigger_time = EVAL - timedelta(seconds=1)
+    sudo = make_event("sudo_command", trigger_time - timedelta(seconds=601))
+    added = make_event("user_added", trigger_time, user=None)
+    save([sudo, added])
+    assert correlate_events(load_all(), EVAL) == []
+
+
+def test_same_timestamp_sudo_and_user_added_cannot_correlate(tmp_db):
+    when = EVAL - timedelta(seconds=10)
+    save([
+        make_event("sudo_command", when, user="admin"),
+        make_event("user_added", when, user=None),
+    ])
+    assert correlate_events(load_all(), EVAL) == []
+
+
+def test_horizon_start_trigger_and_lookback_are_inclusive_but_capacity_is_global(tmp_db):
+    horizon_start = EVAL - timedelta(seconds=3600)
+    failures = [
+        make_event("login_failed", horizon_start - timedelta(seconds=300 - index * 60))
+        for index in range(5)
+    ]
+    trigger = make_event("login_success", horizon_start)
+    filler = make_event(
+        "unknown",
+        EVAL - timedelta(seconds=100),
+        host="other-host",
+        user="other-user",
+    )
+    save(failures + [trigger, filler])
+
+    load_start = int((EVAL - timedelta(seconds=4200)).timestamp() * 1_000_000)
+    load_end = int(EVAL.timestamp() * 1_000_000)
+    with pytest.raises(CorrelationStorageCapacityError):
+        get_events_for_correlation(load_start, load_end, max_events=6)
+
+    full_load = get_events_for_correlation(load_start, load_end, max_events=7)
+    candidates = correlate_events(full_load, EVAL, horizon_seconds=3600)
+    assert len(candidates) == 1
+    assert candidates[0].trigger_event_id == trigger.id
+    assert candidates[0].finding.event_count == 6
+
+
+def test_whitespace_only_host_or_user_never_forms_a_correlation_group(tmp_db):
+    events = [
+        make_event("login_failed", EVAL - timedelta(seconds=30 - index * 4), user="   ")
+        for index in range(5)
+    ]
+    events.append(make_event("login_success", EVAL - timedelta(seconds=1), user="   "))
+    events.extend([
+        make_event("sudo_command", EVAL - timedelta(seconds=20), host="   ", user="admin"),
+        make_event("user_added", EVAL - timedelta(seconds=1), host="   ", user=None),
+    ])
+    save(events)
+    assert correlate_events(load_all(), EVAL) == []
+
+
+def test_phase9_keeps_public_event_and_finding_contracts_unchanged(tmp_db):
+    events = [
+        make_event("login_failed", EVAL - timedelta(seconds=30 - index * 4))
+        for index in range(5)
+    ]
+    trigger = make_event("login_success", EVAL - timedelta(seconds=1))
+    save(events + [trigger])
+
+    public_event = db.get_recent_events(1)[0]
+    assert set(public_event) == {
+        "id", "timestamp", "source", "host", "user", "src_ip", "action", "raw"
+    }
+    Event.from_dict(public_event).validate()
+
+    candidate = correlate_events(load_all(), EVAL)[0]
+    persist_finding_candidates([candidate])
+    public_finding = db.get_recent_findings(1)[0]
+    assert set(public_finding) == {
+        "rule_id", "detected_at", "severity", "description", "event_count"
+    }
