@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 
 from collector.service import poll_once, validate_sources_config
+from detectors.engine import RuleEvaluationCapacityError
+import collector.service as service_module
 from storage import db, phase9
 
 
@@ -221,3 +223,23 @@ def test_late_evidence_updates_yaml_occurrence_without_creating_a_second_one(tmp
         row["evidence_fingerprint"] for row in before
     }
     assert second["occurrences_updated"] >= 1
+
+
+def test_yaml_capacity_error_skips_entire_correlation_persistence(tmp_db, tmp_path, monkeypatch):
+    log_path = tmp_path / "auth.log"
+    _failed_success_log(log_path)
+
+    def capacity_error(*args, **kwargs):
+        raise RuleEvaluationCapacityError("injected global YAML result limit")
+
+    monkeypatch.setattr(service_module, "evaluate_candidates", capacity_error)
+    result = poll_once([_source("capacity-source", log_path)])
+
+    assert result["ok"] is False
+    assert result["correlation_skipped"] is True
+    assert db.get_recent_events(20)
+    assert db.get_recent_findings(20) == []
+    assert any(
+        item["event_type"] == "correlation_capacity_error"
+        for item in phase9.get_audit_entries("capacity-source")
+    )

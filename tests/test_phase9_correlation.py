@@ -469,3 +469,52 @@ def test_per_candidate_evidence_link_limit_is_enforced(tmp_db, monkeypatch):
     with pytest.raises(CorrelationStorageCapacityError):
         persist_finding_candidates([candidate])
     assert db.get_recent_findings(10) == []
+
+
+def test_yaml_rule_evidence_links_fail_closed_at_global_run_limit(tmp_db, monkeypatch):
+    monkeypatch.setattr(engine_module, "MAX_RULE_EVIDENCE_LINKS_PER_RUN", 2)
+    events = [
+        make_event("unknown", EVAL - timedelta(seconds=index), host=f"host-{index}")
+        for index in range(3)
+    ]
+    rule = {
+        "id": "test_unknown_event",
+        "description": "Testregel für harte Evidenzlink-Grenze",
+        "severity": "low",
+        "match": {"action": "unknown"},
+        "threshold": 1,
+        "window_seconds": 60,
+        "group_by": "id",
+    }
+    with pytest.raises(RuleEvaluationCapacityError):
+        evaluate_candidates(events, [rule], evaluation_time_utc=EVAL)
+
+
+def test_persistent_evidence_link_limit_fails_before_transaction(tmp_db, monkeypatch):
+    monkeypatch.setattr(storage_correlation, "MAX_EVIDENCE_LINKS_PER_RUN", 2)
+    candidates = []
+    for index in range(3):
+        event_id = str(uuid4())
+        evidence_ids = (event_id,)
+        fingerprint = hashlib.sha256(
+            json.dumps(
+                evidence_ids, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8")
+        ).hexdigest()
+        candidates.append(FindingCandidate(
+            finding=Finding(
+                rule_id="test_rule",
+                detected_at=EVAL.isoformat(),
+                severity="low",
+                description="Global evidence link capacity test",
+                event_count=1,
+            ),
+            occurrence_key=hashlib.sha256(f"global-evidence-{index}".encode("utf-8")).hexdigest(),
+            evidence_event_ids=evidence_ids,
+            evidence_fingerprint=fingerprint,
+            trigger_event_id=event_id,
+        ))
+    with pytest.raises(CorrelationStorageCapacityError):
+        persist_finding_candidates(candidates)
+    assert db.get_recent_findings(10) == []
