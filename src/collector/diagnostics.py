@@ -147,7 +147,7 @@ def disable_unreadable_windows_channels(
         )
         temporary_path = Path(temporary_name)
         serialized = yaml.safe_dump(raw, allow_unicode=True, sort_keys=False)
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\\n") as handle:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             descriptor = None
             handle.write(serialized)
             handle.flush()
