@@ -281,7 +281,7 @@ def test_blocked_connection_event_requires_opt_in_and_stores_minimal_metadata():
     data = {
         "ProcessID": "4556",
         "Application": r"\device\harddiskvolume2\documents\listener.exe",
-        "Direction": "Outbound",
+        "Direction": "%%14593",
         "SourceAddress": "10.0.0.10",
         "SourcePort": "3333",
         "DestAddress": "10.0.0.100",

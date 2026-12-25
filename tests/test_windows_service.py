@@ -317,3 +317,42 @@ def test_blocked_connection_event_is_persisted_only_with_explicit_opt_in(tmp_db)
     assert stored[0]["action"] == "network_connection_blocked"
     assert "example.exe" in stored[0]["raw"]
     assert "harddiskvolume2" not in stored[0]["raw"]
+
+
+
+def test_blocked_connection_burst_creates_low_severity_finding(tmp_db):
+    from tests.test_windows_eventlog import _xml as event_xml
+
+    now = datetime.now(timezone.utc)
+    records = [
+        WindowsEventRecord(
+            index + 1,
+            event_xml(
+                5157,
+                index + 1,
+                data={
+                    "Application": r"\device\harddiskvolume2\Windows\example.exe",
+                    "Direction": "Outbound",
+                    "SourceAddress": "192.0.2.10",
+                    "SourcePort": str(50000 + index),
+                    "DestAddress": "198.51.100.20",
+                    "DestPort": "443",
+                    "Protocol": "6",
+                },
+                timestamp=(now - timedelta(seconds=29 - index)).isoformat().replace("+00:00", "Z"),
+            ),
+        )
+        for index in range(30)
+    ]
+
+    result = poll_once(
+        [_source()],
+        collect_blocked_network_events=True,
+        reader=lambda channel, *, after_record_id, limit: records[-limit:] if after_record_id is None else [],
+    )
+    assert result["ok"] is True
+    findings = db.get_recent_findings(20)
+    match = [item for item in findings if item["rule_id"] == "windows_blocked_connection_burst"]
+    assert len(match) == 1
+    assert match[0]["severity"] == "low"
+    assert match[0]["event_count"] == 30

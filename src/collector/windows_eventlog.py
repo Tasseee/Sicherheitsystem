@@ -248,7 +248,12 @@ def parse_event_xml(
             f"Fragment={message_number}/{message_total}; ScriptChars={len(script_text)}"
         )
     elif numeric_event_id == 5157:
-        direction = _safe_text(data.get("Direction"), max_length=32) or "unknown"
+        direction_value = _safe_text(data.get("Direction"), max_length=32) or "unknown"
+        direction = {
+            "%%14592": "Inbound",
+            "%%14593": "Outbound",
+            "%%14594": "Loopback",
+        }.get(direction_value, direction_value)
         application = _safe_process_basename(data.get("Application")) or "unknown"
         source_address = _safe_ip(data.get("SourceAddress"))
         destination_address = _safe_ip(data.get("DestAddress"))
