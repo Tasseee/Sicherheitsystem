@@ -313,3 +313,64 @@ def test_copytruncate_checkpoint_mismatch_starts_new_generation(tmp_db, tmp_path
         item["event_type"] == "copytruncate_detected"
         for item in phase9.get_audit_entries("auth-main")
     )
+
+
+
+def test_identical_copytruncate_checkpoint_is_an_explicit_unobservable_limit(tmp_db, tmp_path):
+    path = tmp_path / "auth.log"
+    raw = _line()
+    path.write_bytes(raw)
+    first = collect_since_cursor("auth-main", str(path))
+    generation_id = first["active_generation_id"]
+    assert first["active"]["inserted"] == 1
+
+    # Simulate a truncate-and-rewrite that leaves the same inode, size and
+    # checkpoint bytes. This state is intentionally not distinguishable.
+    path.write_bytes(raw)
+    second = collect_since_cursor("auth-main", str(path))
+
+    assert second["active_generation_id"] == generation_id
+    assert second["active"]["inserted"] == 0
+    assert phase9.get_generation(generation_id)["status"] == "active"
+    assert not any(
+        item["event_type"] == "copytruncate_detected"
+        for item in phase9.get_audit_entries("auth-main")
+    )
+
+
+def test_stale_cursor_worker_loses_cas_without_partial_writes(tmp_db, tmp_path):
+    path = tmp_path / "auth.log"
+    generation = _source_and_generation(path)
+    raw = _line()
+    first_event = parse_line(raw.decode().rstrip("\\n"))
+    line_hash = hashlib.sha256(raw).hexdigest()
+
+    phase9.commit_ingestion_batch(
+        source_id="auth-main",
+        generation_id=generation["generation_id"],
+        expected_cursor_version=0,
+        expected_byte_offset=0,
+        new_byte_offset=len(raw),
+        records=[{
+            "start_offset": 0, "end_offset": len(raw),
+            "line_hash": line_hash, "event": first_event,
+        }],
+    )
+
+    second_event = parse_line(raw.decode().rstrip("\\n"))
+    with pytest.raises(phase9.CursorConflict):
+        phase9.commit_ingestion_batch(
+            source_id="auth-main",
+            generation_id=generation["generation_id"],
+            expected_cursor_version=0,
+            expected_byte_offset=0,
+            new_byte_offset=len(raw),
+            records=[{
+                "start_offset": 0, "end_offset": len(raw),
+                "line_hash": line_hash, "event": second_event,
+            }],
+        )
+
+    assert phase9.get_generation(generation["generation_id"])["cursor_version"] == 1
+    assert phase9.get_generation(generation["generation_id"])["byte_offset"] == len(raw)
+    assert len(db.get_recent_events(10)) == 1

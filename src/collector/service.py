@@ -4,8 +4,6 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-import signal
-import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -417,23 +415,27 @@ def run_forever(config_path: str | Path = DEFAULT_CONFIG) -> None:
     )
     while True:
         started = time.monotonic()
-        result = poll_once(
-            config["sources"],
-            horizon_seconds=config["horizon_seconds"],
-            max_events=config["max_events"],
-            telegram_alerts=config["telegram_alerts"],
-        )
-        if result["ok"]:
-            LOGGER.info(
-                "Poll complete: events=%s YAML=%s temporal=%s created=%s updated=%s",
-                result["events_loaded"],
-                result["yaml_candidates"],
-                result["temporal_candidates"],
-                result["occurrences_created"],
-                result["occurrences_updated"],
+        try:
+            result = poll_once(
+                config["sources"],
+                horizon_seconds=config["horizon_seconds"],
+                max_events=config["max_events"],
+                telegram_alerts=config["telegram_alerts"],
             )
-        else:
-            LOGGER.warning("Poll incomplete: %s", result["reason"])
+            if result["ok"]:
+                LOGGER.info(
+                    "Poll complete: events=%s YAML=%s temporal=%s created=%s updated=%s",
+                    result["events_loaded"],
+                    result["yaml_candidates"],
+                    result["temporal_candidates"],
+                    result["occurrences_created"],
+                    result["occurrences_updated"],
+                )
+            else:
+                LOGGER.warning("Poll incomplete: %s", result["reason"])
+        except Exception:
+            # Keep the service alive after transient database or filesystem errors.
+            LOGGER.exception("Poll cycle crashed; next attempt will retry")
         elapsed = time.monotonic() - started
         time.sleep(max(0.0, interval - elapsed))
 
