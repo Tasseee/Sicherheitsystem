@@ -14,18 +14,18 @@ echo  ^| ^|  ^| ^| ^| ^| ^|\  ^| ^|_____^| ^|___ ^| ^|_^| ^| ^|___
 echo  ^|_^|  ^|_^|___^|_^| \_^|___^|      \____^|\___/ \____^|
 echo.
 echo   WINDOWS SECURITY OPERATIONS CENTER
-echo   AUTOMATIC INSTALLER  //  PYTHON + MINI-SOC
+echo   AUTOMATISCHE EINRICHTUNG  //  PYTHON + MINI-SOC
 echo  ================================================================
 echo.
-echo   [INFO] Preparing your Mini-SOC environment...
-echo   [INFO] Keep this window open until the setup reports DONE.
+echo   [INFO] Mini-SOC-Umgebung wird vorbereitet...
+echo   [INFO] Fenster bis zur Meldung [DONE] geoeffnet lassen.
 echo.
 
 where powershell.exe >nul 2>nul
 if errorlevel 1 (
     color 0C
-    echo   [FAIL] Windows PowerShell was not found.
-    echo   This installer requires Windows 10 or later.
+    echo   [FEHLER] Windows PowerShell wurde nicht gefunden.
+    echo   Dieser Installer benoetigt Windows 10 oder neuer.
     pause
     exit /b 2
 )
@@ -37,8 +37,9 @@ echo.
 if not "%RESULT%"=="0" (
     color 0C
     echo  ================================================================
-    echo   [FAIL] Setup or automated checks failed. Exit code: %RESULT%
-    echo   Review the error details above. No success is reported.
+    echo   [FEHLER] Einrichtung oder automatische Tests fehlgeschlagen.
+    echo   Exitcode: %RESULT%
+    echo   Bitte die Fehlermeldung weiter oben pruefen.
     echo  ================================================================
     pause
     exit /b %RESULT%
@@ -46,9 +47,9 @@ if not "%RESULT%"=="0" (
 
 color 0A
 echo  ================================================================
-echo   [DONE] MINI-SOC INSTALLED SUCCESSFULLY
+echo   [DONE] MINI-SOC ERFOLGREICH EINGERICHTET
 echo   Dashboard: http://127.0.0.1:8501
-echo   Autostart: enabled for your Windows user
+echo   Autostart: fuer dein Windows-Benutzerkonto aktiviert
 echo  ================================================================
 echo.
 pause
