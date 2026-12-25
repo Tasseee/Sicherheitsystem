@@ -1,0 +1,159 @@
+"""End-to-end tests for the real Phase-9 auth-log polling service."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from collector.service import poll_once, validate_sources_config
+from storage import db, phase9
+
+
+@pytest.fixture
+def tmp_db(tmp_path, monkeypatch):
+    path = tmp_path / "soc.db"
+    monkeypatch.setattr(db, "DB_PATH", str(path))
+    db.init_db()
+    return path
+
+
+def _auth_line(timestamp: datetime, message: str) -> bytes:
+    stamp = timestamp.astimezone(timezone.utc).strftime("%b %d %H:%M:%S")
+    return f"{stamp} host-a sshd[1122]: {message}\n".encode("utf-8")
+
+
+def _failed_success_log(path: Path) -> None:
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    lines = []
+    for seconds_before in (55, 45, 35, 25, 15):
+        lines.append(_auth_line(
+            now - timedelta(seconds=seconds_before),
+            "Failed password for root from 8.8.8.8 port 22 ssh2",
+        ))
+    lines.append(_auth_line(
+        now - timedelta(seconds=5),
+        "Accepted password for root from 8.8.8.8 port 22 ssh2",
+    ))
+    path.write_bytes(b"".join(lines))
+
+
+def _source(source_id: str, path: Path) -> dict:
+    return {
+        "source_id": source_id,
+        "path": str(path),
+        "rotation_candidates": [f"{path}.{index}" for index in range(1, 11)],
+    }
+
+
+def test_real_poll_ingests_auth_log_and_runs_both_detection_pipelines(tmp_db, tmp_path):
+    log_path = tmp_path / "auth.log"
+    _failed_success_log(log_path)
+
+    result = poll_once([_source("host-a-auth", log_path)])
+
+    assert result["ok"] is True
+    assert result["correlation_skipped"] is False
+    assert result["events_loaded"] == 6
+    assert result["yaml_candidates"] >= 1
+    assert result["temporal_candidates"] == 1
+    assert result["occurrences_created"] >= 2
+    assert len(db.get_recent_events(20)) == 6
+
+    recent = db.get_recent_findings(20)
+    rule_ids = {row["rule_id"] for row in recent}
+    assert "temporal_failed_login_then_success" in rule_ids
+    assert any(rule_id in {"ssh_bruteforce", "root_login_external"} for rule_id in rule_ids)
+
+    # A second poll sees the same stored evidence, but creates no duplicate
+    # logical occurrence or duplicate Finding row.
+    second = poll_once([_source("host-a-auth", log_path)])
+    assert second["ok"] is True
+    assert second["events_loaded"] == 6
+    assert second["occurrences_created"] == 0
+    assert second["occurrences_unchanged"] >= 2
+    assert len(db.get_recent_findings(20)) == len(recent)
+
+
+def test_failed_source_skips_correlation_for_the_whole_cycle(tmp_db, tmp_path):
+    good_path = tmp_path / "auth-good.log"
+    missing_path = tmp_path / "auth-not-ready.log"
+    _failed_success_log(good_path)
+
+    first = poll_once([
+        _source("source-a", good_path),
+        _source("source-b", missing_path),
+    ])
+
+    assert first["ok"] is False
+    assert first["correlation_skipped"] is True
+    assert len(db.get_recent_events(20)) == 6
+    assert db.get_recent_findings(20) == []
+    assert any(
+        item["event_type"] == "poll_error"
+        for item in phase9.get_audit_entries("source-b")
+    )
+
+    # Once the missing source is available, both sources complete a poll and
+    # the previously committed events are correlated at the shared run time.
+    missing_path.write_bytes(b"")
+    recovered = poll_once([
+        _source("source-a", good_path),
+        _source("source-b", missing_path),
+    ])
+    assert recovered["ok"] is True
+    assert recovered["correlation_skipped"] is False
+    assert recovered["temporal_candidates"] == 1
+    assert db.get_recent_findings(20)
+
+
+def test_source_config_defaults_and_validation(tmp_path):
+    path = tmp_path / "auth.log"
+    config = validate_sources_config({
+        "sources": [{"source_id": "local", "path": str(path)}]
+    })
+    assert config["poll_interval_seconds"] == 10
+    assert config["horizon_seconds"] == 3600
+    assert config["max_events"] == 100_000
+    assert config["telegram_alerts"] is False
+    assert config["sources"][0]["rotation_candidates"] == [
+        f"{path}.{index}" for index in range(1, 11)
+    ]
+
+    with pytest.raises(ValueError, match="duplicate source_id"):
+        validate_sources_config({
+            "sources": [
+                {"source_id": "same", "path": str(path)},
+                {"source_id": "same", "path": str(path)},
+            ]
+        })
+
+    with pytest.raises(ValueError, match="at least one source"):
+        validate_sources_config({
+            "sources": [{"source_id": "disabled", "path": str(path), "enabled": False}]
+        })
+
+
+def test_yaml_occurrence_candidate_has_stable_evidence_identity(tmp_db, tmp_path):
+    from detectors.engine import evaluate_candidates, load_rules
+
+    log_path = tmp_path / "auth.log"
+    _failed_success_log(log_path)
+    poll_once([_source("host-a-auth", log_path)])
+
+    now = datetime.now(timezone.utc)
+    start_us = db._timestamp_us((now - timedelta(hours=2)).isoformat())
+    end_us = db._timestamp_us((now + timedelta(seconds=1)).isoformat())
+    from storage.correlation import get_events_for_correlation
+    from normalizer.schema import Event
+
+    rows = get_events_for_correlation(start_us, end_us)
+    events = [Event.from_dict(row["event"]) for row in rows]
+    rules = load_rules(Path(__file__).resolve().parents[1] / "src" / "detectors" / "rules.yaml")
+    first = evaluate_candidates(events, rules)
+    second = evaluate_candidates(events, rules)
+    assert first
+    assert [item.occurrence_key for item in first] == [item.occurrence_key for item in second]
+    assert [item.evidence_fingerprint for item in first] == [
+        item.evidence_fingerprint for item in second
+    ]
