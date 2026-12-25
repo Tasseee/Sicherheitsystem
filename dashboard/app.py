@@ -991,7 +991,7 @@ def backups_page() -> None:
         st.warning("Die Datenbankdatei wurde noch nicht angelegt. Starte zuerst den Collector oder das Dashboard.")
     else:
         if st.button("Jetzt geprüftes Backup erstellen", type="primary", key="create_database_backup"):
-            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
             destination = backups_dir / f"soc-{stamp}.sqlite3"
             try:
                 result = backup_database(database_path, destination)
@@ -1029,7 +1029,7 @@ def backups_page() -> None:
             st.error(f"Backup-Prüfung fehlgeschlagen: {exc}")
 
     if restore_col.button("In separate Datei wiederherstellen", key="restore_selected_backup"):
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         destination = restores_dir / f"soc-restored-{stamp}.sqlite3"
         try:
             result = restore_database(selected, destination)
