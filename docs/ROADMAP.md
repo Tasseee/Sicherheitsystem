@@ -24,7 +24,7 @@ Der aktuelle Stand verarbeitet vor allem Authentifizierungsereignisse. Eine voll
 | 5 | Detection-Engine | YAML-Loader, Zeitfenster, Gruppierung und Finding-Erzeugung | DS-B | 🟢 Abgeschlossen |
 | 6 | Alarmierung | Optionaler Telegram-Alerter mit Secret-sicherer Fehlerbehandlung | DS-B | 🟢 Abgeschlossen |
 | 7 | Regelpaket | Zehn defensive Regeln mit positiven und negativen Regressionstests | Projektleitung | 🟢 Abgeschlossen |
-| 8 | Anomalie-Erkennung | Isolation Forest als optionale, erklärbare Detection-Schicht; Baseline und Scoring getrennt | DS-B | 🟡 Beauftragt – Integration ausstehend |
+| 8 | Anomalie-Erkennung | Host-spezifischer Isolation Forest mit getrennter Baseline, Scoring und Mindestdatenmenge (siehe [PHASE8_SPEC.md](PHASE8_SPEC.md)) | DS-B | 🟡 Beauftragt – Integration ausstehend |
 | 9 | Zeitliche Korrelation | Zusammenhänge zwischen Login-, sudo-, Konto- und späteren Systemereignissen | DS-A | ⚪ Geplant |
 | 10 | PC-/Endpoint-Telemetrie | Zusätzliche OS-Collector für Prozesse, Netzwerk, Dateien, Dienste und Systemereignisse | Projektleitung + DS-A | ⚪ Geplant |
 
@@ -70,11 +70,10 @@ Vor Umsetzung werden pro Betriebssystem Berechtigungen, Datenschutz, Speicherbed
 
 ## Nächste Schritte
 
-1. DS-B-Prototyp für Phase 8 entgegennehmen, unabhängig prüfen und nur nach bestandenen Tests integrieren.
+1. DS-B-Prototyp anhand von `docs/PHASE8_SPEC.md` entgegennehmen, unabhängig prüfen und nur nach bestandenen Tests integrieren.
 2. Phase 8 auf main abnehmen; Modellparameter, Mindest-Baseline, deterministische Tests und Grenzen dokumentieren.
 3. Danach Phase 9 planen: Ereigniszeit, Fenster, Cursor und Idempotenz sauber definieren.
 4. Parallel als separates Arbeitspaket den Collector-Dauerbetrieb konzipieren, ohne das Event-Schema unkoordiniert zu ändern.
-
 
 ## Detector-Suppression – Follow-up
 
