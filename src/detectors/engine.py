@@ -294,7 +294,7 @@ def evaluate_candidates(
         threshold = rule.get("threshold", 1)
         min_distinct = rule.get("min_distinct", 0)
 
-        for group in groups.values():
+        for group_value, group in groups.items():
             group.sort(key=lambda item: (item[3], item[0]))
             left = 0
             active_start: int | None = None
