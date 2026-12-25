@@ -134,6 +134,12 @@ def test_source_config_defaults_and_validation(tmp_path):
             "sources": [{"source_id": "disabled", "path": str(path), "enabled": False}]
         })
 
+    with pytest.raises(ValueError, match="max_events must not exceed"):
+        validate_sources_config({
+            "sources": [{"source_id": "local", "path": str(path)}],
+            "max_events": 100_001,
+        })
+
 
 def test_yaml_occurrence_candidate_has_stable_evidence_identity(tmp_db, tmp_path):
     from detectors.engine import evaluate_candidates, load_rules

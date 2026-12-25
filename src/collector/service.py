@@ -12,6 +12,7 @@ from typing import Any
 import yaml
 
 from detectors.correlation import (
+    MAX_EVENTS_PER_RUN,
     CorrelationCapacityError,
     correlate_events,
 )
@@ -30,7 +31,7 @@ LOGGER = logging.getLogger("mini_soc.collector")
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = REPOSITORY_ROOT / "config" / "sources.yaml"
 DEFAULT_RULES = REPOSITORY_ROOT / "src" / "detectors" / "rules.yaml"
-DEFAULT_MAX_EVENTS = 100_000
+DEFAULT_MAX_EVENTS = MAX_EVENTS_PER_RUN
 DEFAULT_POLL_INTERVAL = 10
 DEFAULT_HORIZON_SECONDS = 3600
 
@@ -124,7 +125,7 @@ def validate_sources_config(config: Any) -> dict[str, Any]:
     max_events = _positive_int(
         config.get("max_events", DEFAULT_MAX_EVENTS),
         "max_events",
-        maximum=1_000_000,
+        maximum=MAX_EVENTS_PER_RUN,
     )
     telegram_alerts = config.get("telegram_alerts", False)
     if not isinstance(telegram_alerts, bool):
@@ -234,7 +235,7 @@ def poll_once(
     _positive_int(horizon_seconds, "horizon_seconds", maximum=86400)
     if horizon_seconds < 60:
         raise ValueError("horizon_seconds must be at least 60")
-    _positive_int(max_events, "max_events", maximum=1_000_000)
+    _positive_int(max_events, "max_events", maximum=MAX_EVENTS_PER_RUN)
 
     db.init_db()
     source_results: list[dict[str, Any]] = []
