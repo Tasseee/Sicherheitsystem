@@ -1,24 +1,31 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Mini-SOC - automatische Installation und Einrichtung
+title MINI-SOC // WINDOWS SECURITY CONSOLE
+color 0B
+mode con: cols=92 lines=38 >nul 2>nul
 
 echo.
-echo ================================================
-echo       Mini-SOC - automatische Einrichtung
-echo ================================================
+echo  ================================================================
+echo   __  __ ___ _   _ ___       ____   ___   ____
+echo  ^|  \/  ^|_ _^| \ ^| ^|_ _^|     / ___^| / _ \ / ___^|
+echo  ^| ^|\/^| ^| ^| ^|  \^| ^| ^|_____^| ^|    ^| ^| ^| ^| ^|    
+echo  ^| ^|  ^| ^| ^| ^| ^|\  ^| ^|_____^| ^|___ ^| ^|_^| ^| ^|___
+echo  ^|_^|  ^|_^|___^|_^| \_^|___^|      \____^|\___/ \____^|
 echo.
-echo Dieser Start installiert bei Bedarf Python 3.13,
-echo richtet Mini-SOC ein, fuehrt Tests aus und
-echo aktiviert den Autostart fuer dieses Benutzerkonto.
+echo   WINDOWS SECURITY OPERATIONS CENTER
+echo   AUTOMATISCHE EINRICHTUNG  //  PYTHON + MINI-SOC
+echo  ================================================================
 echo.
-echo Bitte dieses Fenster bis zum Ende geoeffnet lassen.
+echo   [INFO] Mini-SOC-Umgebung wird vorbereitet...
+echo   [INFO] Fenster bis zur Meldung [DONE] geoeffnet lassen.
 echo.
 
 where powershell.exe >nul 2>nul
 if errorlevel 1 (
-    echo FEHLER: Windows PowerShell wurde nicht gefunden.
-    echo Diese Datei muss auf Windows 10 oder neuer laufen.
+    color 0C
+    echo   [FEHLER] Windows PowerShell wurde nicht gefunden.
+    echo   Dieser Installer benoetigt Windows 10 oder neuer.
     pause
     exit /b 2
 )
@@ -28,20 +35,22 @@ set "RESULT=%ERRORLEVEL%"
 
 echo.
 if not "%RESULT%"=="0" (
-    echo ================================================
-    echo FEHLER: Einrichtung oder Test fehlgeschlagen.
-    echo Exitcode: %RESULT%
-    echo Lies die Fehlermeldung weiter oben.
-    echo ================================================
+    color 0C
+    echo  ================================================================
+    echo   [FEHLER] Einrichtung oder automatische Tests fehlgeschlagen.
+    echo   Exitcode: %RESULT%
+    echo   Bitte die Fehlermeldung weiter oben pruefen.
+    echo  ================================================================
     pause
     exit /b %RESULT%
 )
 
-echo ================================================
-echo Mini-SOC wurde erfolgreich eingerichtet.
-echo Dashboard: http://127.0.0.1:8501
-echo Autostart ist fuer deine Windows-Anmeldung aktiv.
-echo ================================================
+color 0A
+echo  ================================================================
+echo   [DONE] MINI-SOC ERFOLGREICH EINGERICHTET
+echo   Dashboard: http://127.0.0.1:8501
+echo   Autostart: fuer dein Windows-Benutzerkonto aktiviert
+echo  ================================================================
 echo.
 pause
 exit /b 0

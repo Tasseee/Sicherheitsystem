@@ -80,6 +80,7 @@ jobs:
         shell: pwsh
         run: |
           $files = @(
+            "scripts/console_ui.ps1",
             "scripts/bootstrap_windows.ps1",
             "scripts/setup_windows.ps1",
             "scripts/install_windows_autostart.ps1",

@@ -6,9 +6,19 @@ $ErrorActionPreference = "Stop"
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $ProjectRoot
 
+$ConsoleUi = Join-Path $PSScriptRoot "console_ui.ps1"
+if (-not (Test-Path -LiteralPath $ConsoleUi)) {
+    throw "Konsolen-UI fehlt: $ConsoleUi"
+}
+. $ConsoleUi
+
 if ($env:OS -ne "Windows_NT") {
     throw "Dieses Installationsskript benötigt Windows."
 }
+
+Write-MiniSocRule
+Write-Host "  MINI-SOC  //  INSTALLATIONSPROZESS" -ForegroundColor White
+Write-MiniSocRule
 
 # Prefer the official install manager, then the legacy py launcher, then a compatible python.exe.
 $PythonCommand = $null
@@ -55,10 +65,18 @@ if (-not $PythonCommand) {
     }
 }
 
+$pythonLabel = $PythonCommand.Source
+if ($PythonArguments.Count -gt 0) {
+    $pythonLabel = "$pythonLabel $($PythonArguments -join ' ')"
+}
+Write-MiniSocStatus -Kind OK -Message "Python-Laufzeit ausgewählt: $pythonLabel"
+$env:PIP_PROGRESS_BAR = "on"
+
 $VenvPath = Join-Path $ProjectRoot ".venv"
 $VenvPython = Join-Path $VenvPath "Scripts\python.exe"
 if (-not (Test-Path $VenvPython)) {
-    Write-Host "[1/7] Erstelle lokale Python-Umgebung..."
+    Write-MiniSocStep -Number 1 -Total 7 -Title "VIRTUELLE PYTHON-UMGEBUNG"
+    Write-MiniSocStatus -Kind INFO -Message "Erstelle lokale .venv-Umgebung..."
     $VenvArguments = @()
     $VenvArguments += $PythonArguments
     $VenvArguments += @("-m", "venv", $VenvPath)
@@ -66,64 +84,78 @@ if (-not (Test-Path $VenvPython)) {
     if ($LASTEXITCODE -ne 0) {
         throw "Virtuelle Umgebung konnte nicht erstellt werden."
     }
+    Write-MiniSocStatus -Kind OK -Message "Virtuelle Umgebung wurde erstellt."
 } else {
-    Write-Host "[1/7] Vorhandene Python-Umgebung wird verwendet."
+    Write-MiniSocStep -Number 1 -Total 7 -Title "VIRTUELLE PYTHON-UMGEBUNG"
+    Write-MiniSocStatus -Kind OK -Message "Vorhandene .venv-Umgebung wird weiterverwendet."
 }
 
-Write-Host "[2/7] Installiere Projektabhängigkeiten..."
-& $VenvPython -m pip install --upgrade pip
+Write-MiniSocStep -Number 2 -Total 7 -Title "ABHÄNGIGKEITEN HERUNTERLADEN"
+Write-MiniSocStatus -Kind DOWNLOAD -Message "Aktualisiere pip und installiere requirements.txt. Download-Fortschritt folgt von pip."
+& $VenvPython -m pip install --progress-bar on --upgrade pip
 if ($LASTEXITCODE -ne 0) {
     throw "pip konnte nicht aktualisiert werden."
 }
-& $VenvPython -m pip install -r (Join-Path $ProjectRoot "requirements.txt")
+& $VenvPython -m pip install --progress-bar on -r (Join-Path $ProjectRoot "requirements.txt")
 if ($LASTEXITCODE -ne 0) {
     throw "Abhängigkeitsinstallation fehlgeschlagen."
 }
+Write-MiniSocStatus -Kind OK -Message "Alle Projektabhängigkeiten sind installiert."
 
 $ConfigPath = Join-Path $ProjectRoot "config\windows-sources.yaml"
 $ExamplePath = Join-Path $ProjectRoot "config\windows-sources.example.yaml"
 if (-not (Test-Path $ConfigPath)) {
     Copy-Item $ExamplePath $ConfigPath
-    Write-Host "Lokale Windows-Konfiguration wurde angelegt."
+    Write-MiniSocStatus -Kind OK -Message "Lokale Windows-Konfiguration wurde angelegt."
 } else {
-    Write-Host "Vorhandene lokale Windows-Konfiguration bleibt unverändert."
+    Write-MiniSocStatus -Kind INFO -Message "Vorhandene lokale Windows-Konfiguration bleibt unverändert."
 }
 
 Push-Location $ProjectRoot
 try {
-    Write-Host "[3/7] Führe die vollständige automatisierte Test-Suite aus..."
+    Write-MiniSocStep -Number 3 -Total 7 -Title "AUTOMATISIERTE TESTS"
+    Write-MiniSocStatus -Kind INFO -Message "Führe die vollständige Test-Suite aus..."
     & $VenvPython -m pytest -q
     if ($LASTEXITCODE -ne 0) {
         throw "Automatisierte Tests fehlgeschlagen. Autostart wurde nicht eingerichtet."
     }
+    Write-MiniSocStatus -Kind OK -Message "Alle automatisierten Tests sind bestanden."
 
-    Write-Host "[4/7] Prüfe Python-Module auf Syntaxfehler..."
+    Write-MiniSocStep -Number 4 -Total 7 -Title "PYTHON SYNTAX-CHECK"
+    Write-MiniSocStatus -Kind INFO -Message "Prüfe Python-Module auf Syntaxfehler..."
     & $VenvPython -m compileall -q src dashboard tests scripts
     if ($LASTEXITCODE -ne 0) {
         throw "Python-Compilation fehlgeschlagen."
     }
+    Write-MiniSocStatus -Kind OK -Message "Python-Module sind syntaktisch korrekt."
 
-    Write-Host "[5/7] Prüfe die lokalen Windows-Eventlog-Leserechte..."
+    Write-MiniSocStep -Number 5 -Total 7 -Title "WINDOWS EVENTLOG-ZUGRIFF"
+    Write-MiniSocStatus -Kind INFO -Message "Prüfe die lokalen Leserechte für Windows-Ereignisprotokolle..."
     & $VenvPython scripts/check_windows_setup.py --config $ConfigPath
     if ($LASTEXITCODE -ne 0) {
         throw "Windows-Vorab-Check fehlgeschlagen. Prüfe die Leserechte der konfigurierten Kanäle. Es wurden keine Autostart-Aufgaben eingerichtet."
     }
+    Write-MiniSocStatus -Kind OK -Message "Windows-Ereignisprotokolle sind lesbar."
 
-    Write-Host "[6/7] Führe einen echten einmaligen Collector-Lauf aus..."
+    Write-MiniSocStep -Number 6 -Total 7 -Title "COLLECTOR TESTLAUF"
+    Write-MiniSocStatus -Kind INFO -Message "Führe einen einmaligen Collector-Lauf durch..."
     & $VenvPython scripts/run_windows_collector.py --config $ConfigPath --once
     if ($LASTEXITCODE -ne 0) {
         throw "Collector-Testlauf fehlgeschlagen. Prüfe die Ausgabe oben; Autostart wurde nicht eingerichtet."
     }
+    Write-MiniSocStatus -Kind OK -Message "Collector-Testlauf wurde erfolgreich abgeschlossen."
 } finally {
     Pop-Location
 }
 
 if (-not $SkipAutostart) {
-    Write-Host "[7/7] Richte Autostart für diesen Windows-Benutzer ein..."
+    Write-MiniSocStep -Number 7 -Total 7 -Title "AUTOSTART UND DASHBOARD"
+    Write-MiniSocStatus -Kind INFO -Message "Richte Autostart für dieses Windows-Benutzerkonto ein..."
     $AutostartScript = Join-Path $PSScriptRoot "install_windows_autostart.ps1"
     & $AutostartScript
 
     $DashboardReady = $false
+    Write-MiniSocStatus -Kind INFO -Message "Warte auf den Dashboard-Healthcheck..."
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
         try {
             $response = Invoke-WebRequest -Uri "http://127.0.0.1:8501/_stcore/health" -UseBasicParsing -TimeoutSec 2
@@ -147,23 +179,25 @@ if (-not $SkipAutostart) {
     }
 
     if (-not $DashboardReady -or -not $CollectorReady) {
-        Write-Warning "Collector oder Dashboard wurde nicht erfolgreich gestartet. Entferne den Autostart wieder."
+        Write-MiniSocStatus -Kind FAIL -Message "Collector oder Dashboard wurde nicht erfolgreich gestartet."
+        Write-MiniSocStatus -Kind WARN -Message "Autostart-Aufgaben werden zur Sicherheit wieder entfernt."
         & (Join-Path $PSScriptRoot "uninstall_windows.ps1")
         throw "Hintergrund-Smoke-Test fehlgeschlagen. Prüfe die Logs unter %LOCALAPPDATA%\MiniSOC\Runtime."
     }
+    Write-MiniSocStatus -Kind OK -Message "Dashboard und Collector laufen."
     Start-Process "http://127.0.0.1:8501"
 } else {
-    Write-Host "Autostart wurde auf Wunsch übersprungen (-SkipAutostart)."
+    Write-MiniSocStep -Number 7 -Total 7 -Title "AUTOSTART ÜBERSPRUNGEN"
+    Write-MiniSocStatus -Kind INFO -Message "Autostart wurde auf Wunsch übersprungen (-SkipAutostart)."
 }
 
-Write-Host ""
-Write-Host "Mini-SOC: Installation und lokale Tests erfolgreich."
+Write-MiniSocComplete -Message "Installation und lokale Tests erfolgreich."
 if (-not $SkipAutostart) {
-    Write-Host "Collector und Dashboard starten bei der nächsten Windows-Anmeldung automatisch."
+    Write-MiniSocStatus -Kind OK -Message "Collector und Dashboard starten bei der nächsten Windows-Anmeldung automatisch."
 } else {
-    Write-Host "Autostart wurde nicht eingerichtet."
+    Write-MiniSocStatus -Kind INFO -Message "Autostart wurde nicht eingerichtet."
 }
-Write-Host "Dashboard: http://127.0.0.1:8501"
-Write-Host "Stoppen: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop_mini_soc.ps1"
-Write-Host "Deinstallieren: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\uninstall_windows.ps1"
-Write-Host "Hinweis: Der einmalige Collector-Test liest beim ersten Lauf bis zu max_batch_records aktuelle Events pro Kanal in die lokale SQLite-Datenbank."
+Write-MiniSocStatus -Kind OK -Message "Dashboard: http://127.0.0.1:8501"
+Write-MiniSocStatus -Kind INFO -Message "Stoppen: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop_mini_soc.ps1"
+Write-MiniSocStatus -Kind INFO -Message "Autostart entfernen: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\uninstall_windows.ps1"
+Write-MiniSocStatus -Kind INFO -Message "Hinweis: Der erste Collector-Lauf liest bis zu max_batch_records Events pro Kanal in die lokale SQLite-Datenbank."
