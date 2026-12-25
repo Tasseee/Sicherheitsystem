@@ -135,7 +135,7 @@ Die Wiederherstellung aktiviert die Kopie nicht automatisch. Vor einer späteren
 
 ## Windows Event Log Collector (erste Phase-10-Stufe)
 
-Der Windows-Collector liest die lokalen Kanäle `Security` und `System` mit dem Windows-Bordmittel `wevtutil.exe`. Die erste Normalisierung umfasst Security Event IDs 4624 (Anmeldung erfolgreich), 4625 (Anmeldung fehlgeschlagen) und 4720 (Benutzerkonto angelegt). Security-Log-Clear (1102) und System-Log-Clear (104) bleiben als `unknown`-Events sichtbar. Andere Event IDs werden vom ersten MVP übersprungen, der Record-ID-Cursor wird trotzdem fortgeschrieben.
+Der Windows-Collector liest die lokalen Kanäle Security und System mit dem Windows-Bordmittel wevtutil.exe. Er normalisiert 4624/4625 (Anmeldungen), 4720 (Benutzerkonto), 4688 (Prozessstart) und 7045 (Dienstinstallation). Security-Log-Clear (1102) und System-Log-Clear (104) bleiben als unknown-Events sichtbar. Optional können PowerShell-Operational-Kanäle für Event 4104 ergänzt werden. CommandLine, ImagePath und ScriptBlockText werden absichtlich nicht in SQLite gespeichert; es bleiben nur reduzierte Metadaten erhalten.
 
 Konfiguration in PowerShell anlegen:
 
@@ -165,4 +165,8 @@ Der Collector nutzt einen persistenten Record-ID-Cursor pro Kanal. Beim ersten S
 
 **Berechtigungen:** Der Windows-Benutzer muss die konfigurierten Kanäle lesen dürfen. Insbesondere der Kanal `Security` kann strengere lokale Berechtigungen verlangen. Falls ein Zugriff verweigert wird, den Collector nicht pauschal als Administrator betreiben; zuerst die Leseberechtigung für den benötigten Kanal prüfen. Ein fehlgeschlagener Kanalpoll verschiebt die Detection des gesamten Poll-Zyklus.
 
-Dieser MVP überwacht noch keine Prozessstarts, Netzwerkverbindungen, Dateiänderungen, Dienste oder geplanten Aufgaben. Auf dem echten Ziel-PC wurde er noch nicht ausgeführt.
+**Zusätzliche Prozess- und PowerShell-Ereignisse:** Für Event 4688 muss unter secpol.msc die Richtlinie **Erweiterte Überwachungsrichtlinie → Systemüberwachungsrichtlinien → Detaillierte Nachverfolgung → Prozesserstellung überwachen (Erfolg)** aktiviert sein. Die Erfassung der Kommandozeile ist nicht erforderlich und wird vom Collector nicht gespeichert. Event 7045 wird im System-Kanal protokolliert.
+
+PowerShell Event 4104 ist optional und standardmäßig deaktiviert. Zum Aktivieren der Script-Block-Protokollierung kann ein Administrator in der Gruppenrichtlinie unter **Computerkonfiguration → Administrative Vorlagen → Windows-Komponenten → Windows PowerShell → Turn on PowerShell Script Block Logging** die Richtlinie aktivieren. Microsoft weist darauf hin, dass diese Protokollierung den Inhalt aller verarbeiteten Script-Blöcke in das Windows-Ereignisprotokoll schreibt und empfiehlt für nicht nur diagnostische Nutzung Protected Event Logging. Aktiviere sie daher nur bewusst auf einem eigenen/verwalteten Gerät und beachte, dass sensible Skriptinhalte im Windows-Log selbst vorhanden sein können. Mini-SOC speichert davon nur ScriptBlockId, Fragmentzähler und Textlänge.
+
+Die optionale Quelle Microsoft-Windows-PowerShell/Operational deckt Windows PowerShell 5.1 ab; PowerShellCore/Operational ist für PowerShell 7 vorgesehen, sofern der Event-Provider registriert ist. Beide Quellen sind in der Beispielkonfiguration deaktiviert. Netzwerkverbindungen, Dateiänderungen und geplante Aufgaben fehlen weiterhin. Auf dem echten Ziel-PC wurde der Collector noch nicht validiert.

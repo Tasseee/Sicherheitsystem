@@ -10,7 +10,7 @@ Collector → Normalizer → Storage → Detectors → Alerter
                                   Dashboard
 ```
 
-Der produktive Datenpfad verarbeitet konfigurierte Linux-Auth-/Syslog-Dateien und – als erste Phase-10-Stufe – Windows Security-/System-Ereignisprotokolle. Prozess-, Netzwerk- und Datei-Telemetrie sind noch nicht angeschlossen; das Projekt ist noch kein vollständiger PC-/Endpoint-Monitor.
+Der produktive Datenpfad verarbeitet konfigurierte Linux-Auth-/Syslog-Dateien und Windows Security-/System-Ereignisprotokolle sowie optional PowerShell Operational. Windows-Prozessstarts, neue Dienste und PowerShell-Script-Block-Metadaten sind ergänzt; Netzwerk- und Datei-Telemetrie fehlen weiterhin. Das Projekt ist noch kein vollständiger PC-/Endpoint-Monitor.
 
 ## Phasen
 
@@ -26,12 +26,12 @@ Der produktive Datenpfad verarbeitet konfigurierte Linux-Auth-/Syslog-Dateien un
 | 7 | Regelpaket | Zehn defensive Regeln mit positiven und negativen Regressionstests | Projektleitung | 🟢 Abgeschlossen |
 | 8 | Anomalie-Erkennung | Host-spezifischer Isolation Forest mit getrennter Baseline, Qualitäts-Gates und erklärbaren Scores | DS-B | 🟢 Abgeschlossen |
 | 9 | Dauerhafte Linux-Auth-Pipeline und zeitliche Korrelation | Persistenter Cursor, Rotation/Replay, Multi-Source-Polling, YAML- und Zeitkorrelation, idempotente Finding-Evidenz | Projektleitung | 🟢 Abgeschlossen |
-| 10 | PC-/Endpoint-Telemetrie | Windows Security-/System-Eventlog-MVP; anschließend Prozess-, Netzwerk- und Datei-Telemetrie | Projektleitung + DS-A | 🟡 In Arbeit |
+| 10 | PC-/Endpoint-Telemetrie | Windows Security-/System-Eventlog mit Prozessstarts, Dienstinstallationen und optionalen PowerShell-Metadaten; anschließend Netzwerk- und Datei-Telemetrie | Projektleitung + DS-A | 🟡 In Arbeit |
 
 ## Aktueller Abnahmestand
 
 - Phasen 0–8 sind in `main` integriert.
-- Die zehn Linux-YAML-Detection-Regeln bleiben erhalten; drei neue Windows-Regeln decken fehlgeschlagene Anmeldungen nach Quell-IP/Konto und einzelne Kontoanlagen ab.
+- Die zehn Linux-YAML-Detection-Regeln bleiben erhalten. Fünf Windows-Regeln decken fehlgeschlagene Anmeldungen nach Quell-IP/Konto, einzelne Kontoanlagen, neue Dienste und eine hohe PowerShell-Script-Block-Rate ab.
 - Phase 8 enthält acht feste Features in UTC-basierten 5-Minuten-Fenstern, getrennte Baselines pro Host und Qualitäts-Gates. Der Isolation Forest ist derzeit noch **nicht** in den neuen Poll-Dienst integriert.
 - Phase 9 ist in [PR #12](https://github.com/Tasseee/Sicherheitsystem/pull/12) integriert; Merge-Commit auf `main`: `c535c0b1dc31f3c3c974328f6890bde782c68772`. Die Spezifikation wurde zuvor unabhängig von GRK-A und GRK-B freigegeben.
 - PR #12 ergänzt den echten Linux-Auth-Collector mit persistentem Byte-Cursor, Dateigenerationen, Rotation, Replay-Schutz, überlangen Zeilen mit persistentem Discard-Zustand und atomaren Ingestion-Transaktionen.
@@ -75,7 +75,7 @@ Vor Umsetzung werden pro Betriebssystem Berechtigungen, Datenschutz, Speicherbed
 ## Nächste Schritte
 
 1. Den Windows-Collector auf dem echten Ziel-PC testen: Security-Lesezugriff, Systemkanal, Record-ID-Cursor und Eventlog-Lösch-/Aufbewahrungsfälle prüfen.
-2. Danach zusätzliche Windows-Prozess-/Dienst-Telemetrie mit klaren Datenschutz- und Ressourcenlimits ergänzen.
+2. Danach Windows-Netzwerk- und Datei-Telemetrie mit klaren Datenschutz- und Ressourcenlimits ergänzen.
 3. Einen sicheren lokalen Service- und Stop-Prozess für Windows und Linux paketieren.
 4. Die Isolation-Forest-Baseline kontrolliert in die persistenten Poll-Zyklen integrieren.
 
