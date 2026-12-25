@@ -207,3 +207,9 @@ def test_late_evidence_updates_yaml_occurrence_without_creating_a_second_one(tmp
         ).fetchall()
     assert {row["occurrence_key"] for row in after} == old_ids
     assert {row["finding_id"] for row in after} == {row["finding_id"] for row in before}
+    assert {
+        row["evidence_fingerprint"] for row in after
+    } != {
+        row["evidence_fingerprint"] for row in before
+    }
+    assert second["occurrences_updated"] >= 1
