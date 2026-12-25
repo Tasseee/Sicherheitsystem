@@ -57,3 +57,16 @@
 ### ADR-005 – Ergänzung: Grenze vor dem Parser
 
 Der Collector setzt dieselbe zentrale MAX_LOG_LINE_LENGTH-Konstante wie der Normalizer ein. Er nutzt begrenztes readline und konsumiert überlange Zeilenreste chunkweise bis zum nächsten Zeilenabschluss. Damit wird nicht erst nach vollständiger Materialisierung der Zeile im Parser gekürzt.
+
+
+## ADR-006: Erweiterbare Detector-Regeln und überlappungsfreie Findings
+
+**Status:** Angenommen
+
+**Kontext:** Die Engine war auf exakt drei Regel-IDs festgelegt. Überlappende Fenster konnten mehrere Findings für denselben Ereignis-Burst erzeugen; zusätzlich erzeugte die Low-Baseline weitere Findings für Events, die bereits in einem Brute-Force-Finding steckten. Eine Gruppierung nur nach Quell-IP deckte verteilte Versuche gegen denselben Account nicht ab.
+
+**Entscheidung:** Regel-IDs werden eindeutig, aber nicht mehr fest vorgegeben. Die Engine unterstützt gleitende Fenster, optionale distinct_by/min_distinct-Bedingungen und suppress_if_matched_by auf vorher definierte Regeln. Überlappende qualifizierende Fenster werden pro Gruppe innerhalb eines evaluate-Aufrufs zusammengeführt. Eine neue Regel distributed_ssh_failures erkennt mindestens sechs fehlgeschlagene Anmeldungen gegen denselben Benutzer von mindestens drei unterschiedlichen Quell-IPs in 300 Sekunden. Die Low-Baseline wird für Events unterdrückt, die bereits in einem Brute-Force- oder verteilten Finding enthalten sind.
+
+**Konsequenzen:** Die Regelmenge kann ohne Engine-Änderung erweitert werden. Fehlende src_ip-Werte werden weiterhin nicht als gemeinsame Gruppe gezählt. Zeitstempel, die nicht ISO-8601 mit Offset sind, führen nicht zum Abbruch der gesamten Auswertung, sondern werden mit Warnung übersprungen. Deduplizierung gilt nur innerhalb eines Aufrufs; persistente Idempotenz bleibt eine spätere Scheduler-/Storage-Aufgabe. Die Schwellenwerte sind ein vorsichtiger Startpunkt und müssen mit synthetischen Testdaten und später realitätsnahen, anonymisierten Testdaten überprüft werden.
+
+**Alternativen:** Weiterhin feste IDs (verhindert Erweiterung), bloße Schwellenanhebung der Einzel-IP-Regel (erkennt verteilte Quellen nicht), oder ein separates Correlation-Modul (größerer Umbau und zusätzliche Laufzeitkomplexität).

@@ -12,8 +12,8 @@ Diese Szenarien sind defensive Testdaten für Parser und Erkennungsregeln.
 | 06 | Neue User-Anlage | useradd: new user: name=backup, UID=1001 | user_added, user=backup, src_ip=null | Nullable IP wird nicht unterstützt |
 | 07 | Sudo-Aktion | sudo: alice : TTY=pts/0 ; USER=root ; COMMAND=/usr/bin/id | sudo_command, user=alice | Syslog-Programmtag wird doppelt erwartet |
 | 08 | Verbindungs-Flood ohne Auth-Ergebnis | Mehrere Connection-closed-Meldungen | Keinen Login-Erfolg konstruieren | Jede SSH-Zeile wird als Login gewertet |
-| 09 | Verteilte Fehlversuche | Wenige Fehler von vielen unterschiedlichen IPs | Kein einzelner IP-Bruteforce-Befund | Nur eine Gruppierungsdimension |
-| 10 | Low-and-Slow | Ein Fehlversuch pro IP in langen Abständen | 60-Sekunden-Regel löst nicht aus | Kurzes Zeitfenster wird als vollständige Abdeckung missverstanden |
+| 09 | Verteilte Fehlversuche | Mindestens sechs fehlgeschlagene Logins gegen denselben Benutzer von mindestens drei Quell-IPs in 300 Sekunden | distributed_ssh_failures, high; kein einzelner IP-Bruteforce muss auslösen | Fehlende distinct_by-/Mehrquellen-Korrelation |
+| 10 | Low-and-Slow | Einzelne Fehlversuche liegen weit mehr als 300 Sekunden auseinander | Keine der aktuellen Burst-Regeln löst aus; Langzeitkorrelation bleibt offen | Kurzes Zeitfenster wird als vollständige Abdeckung missverstanden |
 | 11 | Leerer Benutzer | Failed password for  from 1.2.3.4 port 22 | Nicht als gültiger Benutzer-Login klassifizieren | Leerer Name wird als legitimes Event übernommen |
 | 12 | Unicode und Zero-Width | User-Feld enthält Unicode oder unsichtbare Formatzeichen | Rohwert kontrolliert erhalten und Ausgabe escapen | Visuell ähnliche Namen werden falsch angezeigt |
 | 13 | Ungültiger Zeitstempel | Foo 99 99:99:99 host sshd: Failed password ... | Kein gültiges Event mit erfundenem Datum speichern | Regex-Form wird mit Kalender-Validierung verwechselt |
@@ -49,3 +49,26 @@ Zusätzlich zum Normalizer-Test wird eine physische Logzeile mit dem 20-fachen d
 
 - Szenario 11: Eine leere Username-Position wird als unknown klassifiziert. Test: test_empty_username_is_not_classified_as_login.
 - Szenario 12: Ein legitimer Unicode-Buchstabe im Benutzernamen bleibt zulässig, während unsichtbare Formatzeichen abgewiesen werden. Test: test_unicode_letter_username_is_preserved plus test_zero_width_username_is_not_classified_as_login.
+
+
+## Detector-Auswertung nach Phase E
+
+| Szenario | Aktueller Engine-Status | Automatisierte Abdeckung |
+|---:|---|---|
+| 01 | Erkannt: ssh_bruteforce ab 5 Events einer IP in 60 Sekunden | test_bruteforce_triggers |
+| 02 | Parser erzeugt login_failed; Wiederholungen derselben IP zählen in ssh_bruteforce | test_bruteforce_triggers |
+| 03 | Beide Event-Arten bleiben getrennt; eine zeitliche Erfolg-nach-Fehler-Korrelation ist noch nicht implementiert | bestehende Parser-Tests; Korrelation offen |
+| 04 | Erkannt: root_login_external bei globaler IP | test_root_external_login |
+| 05 | Noch keine Uhrzeit-/Verhaltensanomalie-Regel | geplant für Phase 8 |
+| 06 | user_added wird normalisiert; eigene Detection-Regel fehlt noch | Parser-Test |
+| 07 | sudo_command wird normalisiert; eigene Detection-Regel fehlt noch | Parser-Test |
+| 08 | Unbekannte Connection-Meldungen werden nicht als Login klassifiziert | Parser-Unknown-Verhalten |
+| 09 | Erkannt: mindestens 6 Fehler, 3 Quellen, gleicher Benutzer, 300 Sekunden | test_distributed_failed_logins_trigger_for_same_user |
+| 10 | Nicht erkannt bei Abständen oberhalb 300 Sekunden; erwartete Grenze der aktuellen Burst-Regeln | test_distributed_rule_enforces_time_window |
+| 11 | Leere Identität wird als unknown klassifiziert | test_empty_username_is_not_classified_as_login |
+| 12 | Normale Unicode-Buchstaben bleiben; Format-/Zero-Width-Zeichen werden abgewiesen | Unicode-/Zero-Width-Parser-Tests |
+| 13 | Ungültiger Zeitstempel wird als unknown behandelt | test_invalid_timestamp_is_unknown_not_exception |
+| 14 | Steuerzeichen-/Zeileninjektionsfälle werden nicht als gültige Login-Identität/Event klassifiziert | Parser-Regressionstests |
+| 15 | Überlange Zeile wird begrenzt und markiert | Collector- und Normalizer-Grenztests |
+
+Die neue Distributed-Regel ist eine gezielte Burst-Erkennung, keine allgemeine Erkennung aller verteilten oder lang laufenden Muster. Insbesondere Szenario 10 bleibt bewusst offen und wird nicht als erkannt ausgewiesen.

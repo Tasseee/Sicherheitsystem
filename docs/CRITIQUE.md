@@ -101,3 +101,12 @@ Weiterhin offen bleiben das kontinuierliche Tailen samt Rotation/Offsets, Schedu
 ### Phase-B-Ergänzung: Eingabegrenze vor dem Normalizer
 
 Die Größenbegrenzung liegt jetzt auch vor dem Parser im Collector. Eine sehr lange physische Logzeile wird nicht mehr als ein unbeschränkter String eingelesen: Der Collector verwirft den Rest chunkweise, erzeugt einen markierten gekürzten Datensatz und setzt bei der nächsten physischen Zeile fort. Das reduziert das Risiko großer temporärer String-Allokationen.
+
+
+## Phase-E-Entscheidungen zur Detector-Qualität
+
+- Die feste Dreierliste der Regel-IDs wurde entfernt, damit zusätzliche YAML-Regeln keine Engine-Änderung benötigen.
+- Einzelne Login-Baseline-Findings werden unterdrückt, wenn dasselbe Event bereits von einer Brute-Force- oder Distributed-Regel erfasst wurde.
+- Überlappende Trefferfenster werden im selben Auswertungslauf je Gruppe zu einem Finding zusammengeführt.
+- Verteilte Fehlversuche werden gegen einen gemeinsamen Benutzernamen über verschiedene Quell-IPs korreliert (6 Events / 3 IPs / 300 Sekunden).
+- Persistente Deduplizierung über Prozessläufe ist bewusst noch offen; ebenso Low-and-Slow über Zeiträume jenseits des aktuellen Fensters.

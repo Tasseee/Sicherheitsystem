@@ -8,6 +8,17 @@ rules:
     threshold: 5
     window_seconds: 60
 
+  - id: distributed_ssh_failures
+    description: "Verteilte fehlgeschlagene SSH-Anmeldungen gegen denselben Benutzer"
+    severity: high
+    match:
+      action: login_failed
+    group_by: user
+    distinct_by: src_ip
+    min_distinct: 3
+    threshold: 6
+    window_seconds: 300
+
   - id: root_login_external
     description: "Erfolgreicher Root-Login von einer global erreichbaren IP"
     severity: medium
@@ -19,6 +30,7 @@ rules:
         - "127.0.0.1"
         - "::1"
     ip_scope: global
+    group_by: id
     threshold: 1
     window_seconds: 1
 
@@ -27,5 +39,9 @@ rules:
     severity: low
     match:
       action: login_failed
+    group_by: id
     threshold: 1
     window_seconds: 1
+    suppress_if_matched_by:
+      - ssh_bruteforce
+      - distributed_ssh_failures

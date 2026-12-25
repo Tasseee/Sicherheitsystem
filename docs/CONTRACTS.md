@@ -109,3 +109,23 @@ Severity erlaubt exakt low, medium, high und critical.
 ### Collector-Eingangsgrenze
 
 Der Collector verwendet dieselbe Konstante MAX_LOG_LINE_LENGTH (65.536 Unicode-Zeichen) wie der Normalizer. Er liest eine Zeile in begrenzten Chunks, verwirft den Rest einer überlangen Zeile und liefert einen gekürzten Rohtext mit dem Marker ...[truncated]. Die nächste Logzeile wird anschließend normal gelesen.
+
+
+## Detection-Regelvertrag (ADR-006)
+
+YAML-Regeln verwenden stabile, eindeutige IDs; die Engine verlangt keine fest codierte Liste von Regel-IDs. Zulässige optionale Felder:
+
+| Feld | Bedeutung |
+|---|---|
+| match / exclude | Feldwerte, die ein Event erfüllen bzw. ausschließen muss |
+| threshold | Mindestzahl passender Events im Zeitfenster |
+| window_seconds | Länge des gleitenden Zeitfensters in Sekunden |
+| group_by | Gruppierung, z. B. src_ip für Brute-Force oder user für verteilte Versuche |
+| distinct_by / min_distinct | Mindestanzahl unterschiedlicher Werte innerhalb desselben Fensters |
+| suppress_if_matched_by | IDs vorher definierter Regeln; Events, die zu einem Finding dieser Regel beigetragen haben, werden in der nachfolgenden Regel ausgelassen |
+
+Die Engine fasst überlappende qualifizierende Fenster innerhalb eines Gruppen-Bursts zu einem Finding zusammen. Fehlende Gruppierungswerte (z. B. src_ip=null) bilden keine gemeinsame Null-Gruppe. Events mit ungültigem Zeitstempel werden protokolliert und für die Auswertung übersprungen.
+
+Die eingebaute Regel distributed_ssh_failures gruppiert fehlgeschlagene Logins nach Benutzer und löst bei mindestens sechs Events von mindestens drei unterschiedlichen Quell-IPs innerhalb von 300 Sekunden aus. Die Low-Baseline single_failed_login unterdrückt Events, die bereits von einem höher priorisierten Finding erfasst wurden.
+
+Die Zusammenfassung ist auf einen evaluate-Aufruf begrenzt. Persistente Deduplizierung über mehrere Prozessläufe benötigt weiterhin einen Scheduler-/Storage-Cursor und einen stabilen Idempotenzschlüssel.

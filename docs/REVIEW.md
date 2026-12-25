@@ -78,11 +78,11 @@ Stand: integrierter Zielstand. Lokaler Testlauf: **31 passed**.
 - Keine Blocker für die drei Regeln und den vorhandenen Unit-Test-Umfang festgestellt.
 
 ### ⚠️ WARNUNG
-- Die Engine verlangt exakt die drei aktuellen Regel-IDs.
-- Findings werden bei jedem evaluate-Aufruf erneut erzeugt; persistente Deduplizierung fehlt.
-- single_failed_login kann zusätzlich zu einem Brute-Force-Finding auslösen.
+- Regel-IDs sind jetzt erweiterbar und müssen nur eindeutig sein; das Regelschema wird feldweise validiert.
+- Findings können über mehrere evaluate-Aufrufe erneut entstehen; persistente Deduplizierung fehlt weiterhin.
+- Innerhalb eines evaluate-Aufrufs werden Baseline-Events unterdrückt, wenn sie bereits in einem Brute-Force-/Distributed-Finding enthalten sind.
 - detected_at stammt von der aktuellen Systemuhr.
-- Ein Scheduler oder Event-Worker ist nicht vorhanden.
+- Ein Scheduler oder Event-Worker ist nicht vorhanden; die neue Distributed-Regel wertet nur den jeweils übergebenen Batch aus.
 
 ### 💡 VORSCHLAG
 - Idempotenzschlüssel für Regel und Eventfenster definieren.
@@ -165,3 +165,14 @@ Die frühere Warnung zur fehlenden maximalen Zeilenlänge ist für den Snapshot-
 ### Abschließender Phase-B-Teststand
 
 Nach den zusätzlichen Szenarien 11 und 12 umfasst die lokal ausgeführte Regressionstestsuite **44 bestandene Tests**: 31 bisherige Tests, 9 Parser-Regressionen, 2 Collector-Grenztests und 2 Identitäts-Edge-Cases. compileall war ebenfalls erfolgreich.
+
+
+### Phase-E-Nachprüfung – Detector-Engine
+
+- Feste Liste von drei IDs entfernt; Regel-IDs dürfen erweitert werden, bleiben eindeutig und werden weiterhin streng validiert.
+- Sliding windows fassen überlappende qualifizierende Fenster je Gruppe zu einem Finding zusammen.
+- distinct_by/min_distinct ermöglicht Mehrquellen-Erkennung; die neue Distributed-Regel sucht nach mindestens sechs SSH-Fehlversuchen gegen denselben Benutzer aus mindestens drei IPs in fünf Minuten.
+- suppress_if_matched_by reduziert redundante Low-Baseline-Findings für Events, die bereits von einer früheren Regel abgedeckt wurden.
+- Ungültige Event-Zeitstempel werden mit einer gekürzten ID protokolliert und übersprungen, statt die gesamte Auswertung abzubrechen.
+- Die Deduplizierung ist in-memory und gilt nur pro evaluate-Aufruf. Wiederholte Prozessläufe können weiterhin identische Findings erzeugen; dafür braucht es später einen persistierten Idempotenzschlüssel.
+- Der aktuelle Bestand umfasst vier eingebaute Regeln; das Roadmap-Ziel von mindestens zehn Regeln ist noch nicht erreicht.

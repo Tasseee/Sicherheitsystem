@@ -9,9 +9,9 @@
 | 4 | Events und Findings speichern | SQLite-Schema, Inserts, begrenzte Recent-Abfragen und Storage-Tests | Bauarbeiter Core | 🟢 Abgeschlossen |
 | 5 | Regeln auswerten | YAML-Regeln und Detector-Engine mit Zeitfenster-/Gruppierungstests | Bauarbeiter Features | 🟢 Abgeschlossen |
 | 6 | Findings melden | Telegram-Formatter, optionale Bot-Zustellung und Tests | Bauarbeiter Features | 🟢 Abgeschlossen |
-| 7 | Komponenten im Betrieb verbinden | Geprüfter Lauf vom Loginput über Storage/Detectors bis zur Dashboard-/Alert-Ausgabe | Bauleiter | 🟡 In Arbeit |
-| 8 | Erkennung und Sicherheitsgrenzen prüfen | 15 Red-Team-Szenarien, Review und Regressionserweiterung | Red Teamer | 🟡 In Arbeit |
-| 9 | Betrieb und Übergabe vorbereiten | Setup, ADRs, Betriebsgrenzen und Release-Checkliste | Dokumentar | 🟡 In Arbeit |
+| 7 | Detection-Regeln ausbauen | Mindestens 10 validierte YAML-Regeln einschließlich verteilter Authentifizierungsversuche | Bauleiter | 🟡 In Arbeit |
+| 8 | Anomalie-Erkennung | Optionale Isolation-Forest-Auswertung mit erklärbaren Merkmalen und Tests | DS-B | ⚪ Geplant |
+| 9 | Zeitliche Korrelation | Zusammenhänge zwischen Login-, sudo-, Benutzer- und Systemereignissen | DS-A | ⚪ Geplant |
 
 ## Statusdefinition
 
@@ -36,3 +36,13 @@
 ### Phase B – ergänzender Collector-Fix
 
 Die 65.536-Zeichen-Grenze wird jetzt bereits beim Dateilesen durchgesetzt. Parser und Collector nutzen dieselbe zentrale Konstante. Regressionstests decken eine extrem lange physische Zeile sowie das korrekte Weiterverarbeiten der nächsten Zeile ab.
+
+
+## Update – Detector-Qualität und verteilte Authentifizierungsversuche
+
+- Die Engine akzeptiert jetzt erweiterbare, eindeutig benannte Regeln statt einer fixen Dreierliste.
+- Überlappende Fenster eines Ereignis-Bursts erzeugen innerhalb eines evaluate-Aufrufs ein zusammengefasstes Finding.
+- Die Low-Baseline unterdrückt Events, die bereits durch eine Brute-Force- oder Distributed-Detection abgedeckt sind.
+- distributed_ssh_failures ist als vierte Regel implementiert: mindestens 6 fehlgeschlagene Logins gegen denselben Benutzernamen, von mindestens 3 Quell-IPs, innerhalb 300 Sekunden.
+- Phase 7 bleibt in Arbeit (aktuell 4 eingebaute Regeln; Ziel mindestens 10). Phase 8 (Isolation Forest) und Phase 9 (zeitliche Korrelation) sind geplant.
+- Der durchgängige Pipeline-Betrieb (Scheduler/Worker, persistente Deduplizierung, Alert-Outbox und abgesicherter Dashboard-Zugriff) bleibt als Integrationsarbeit offen.
