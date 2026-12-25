@@ -200,7 +200,13 @@ if (-not $SkipAutostart) {
     Write-MiniSocStatus -Kind INFO -Message "Autostart wurde auf Wunsch übersprungen (-SkipAutostart)."
 }
 
-Write-MiniSocComplete -Message "Installation und lokale Tests erfolgreich."
+if ($RestrictedMode) {
+    Write-MiniSocComplete -Message "Installation im eingeschränkten Modus erfolgreich."
+    Write-MiniSocStatus -Kind WARN -Message "Einige Windows-Erkennungen sind deaktiviert. Details stehen in config\windows-sources.yaml."
+    Write-MiniSocStatus -Kind WARN -Message "Ohne Security-Kanal fehlen Windows-Login- und Security-Log-Erkennungen."
+} else {
+    Write-MiniSocComplete -Message "Installation und lokale Tests erfolgreich."
+}
 if (-not $SkipAutostart) {
     Write-MiniSocStatus -Kind OK -Message "Collector und Dashboard starten bei der nächsten Windows-Anmeldung automatisch."
 } else {
