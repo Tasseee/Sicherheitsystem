@@ -78,6 +78,7 @@ jobs:
         shell: pwsh
         run: |
           $files = @(
+            "scripts/bootstrap_windows.ps1",
             "scripts/setup_windows.ps1",
             "scripts/install_windows_autostart.ps1",
             "scripts/start_mini_soc.ps1",
@@ -91,8 +92,15 @@ jobs:
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors) | Out-Null
             if ($errors.Count -gt 0) {
-              $errors | ForEach-Object { Write-Error ("{0}: {1}" -f $file, $_.Message) }
+              $errors | ForEach-Object {
+                Write-Error ("{0} ({1}:{2}): {3}" -f $file, $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message)
+              }
               throw "PowerShell syntax check failed: $file"
             }
             Write-Host "[OK] $file"
           }
+          $bat = Get-Content "START_MINISOC.bat" -Raw
+          if (-not $bat.Contains("scripts\bootstrap_windows.ps1")) {
+            throw "START_MINISOC.bat does not call the Python bootstrap."
+          }
+          Write-Host "[OK] START_MINISOC.bat"

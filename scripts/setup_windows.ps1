@@ -6,43 +6,79 @@ $ErrorActionPreference = "Stop"
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $ProjectRoot
 
-if ($env:OS -ne "Windows_NT") { throw "Dieses Installationsskript benötigt Windows." }
+if ($env:OS -ne "Windows_NT") {
+    throw "Dieses Installationsskript benötigt Windows."
+}
 
+# Prefer the official install manager, then the legacy py launcher, then a compatible python.exe.
+$PythonCommand = $null
 $PythonArguments = @()
-$PythonCommand = Get-Command py -ErrorAction SilentlyContinue
+
+$PythonCommand = Get-Command pymanager -ErrorAction SilentlyContinue
 if ($PythonCommand) {
     foreach ($version in @("3.13", "3.12", "3.11")) {
-        & $PythonCommand.Source "-$version" -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
+        & $PythonCommand.Source exec "-V:$version" -c "import sys; sys.exit(0 if sys.version_info[:2] == tuple(map(int, '$version'.split('.'))) else 1)" *> $null
         if ($LASTEXITCODE -eq 0) {
-            $PythonArguments = @("-$version")
+            $PythonArguments = @("exec", "-V:$version")
             break
         }
     }
-    if ($PythonArguments.Count -eq 0) { $PythonCommand = $null }
-}
-if (-not $PythonCommand) {
-    $PythonCommand = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $PythonCommand) {
-        throw "Python 3.11 oder neuer wurde nicht gefunden. Installiere Python von python.org und aktiviere 'Add Python to PATH'."
+    if ($PythonArguments.Count -eq 0) {
+        $PythonCommand = $null
     }
-    & $PythonCommand.Source -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
-    if ($LASTEXITCODE -ne 0) { throw "Mini-SOC benötigt Python 3.11 oder neuer." }
 }
 
-$VenvPython = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
+if (-not $PythonCommand) {
+    $PythonCommand = Get-Command py -ErrorAction SilentlyContinue
+    if ($PythonCommand) {
+        foreach ($version in @("3.13", "3.12", "3.11")) {
+            & $PythonCommand.Source "-$version" -c "import sys; sys.exit(0 if sys.version_info[:2] == tuple(map(int, '$version'.split('.'))) else 1)" *> $null
+            if ($LASTEXITCODE -eq 0) {
+                $PythonArguments = @("-$version")
+                break
+            }
+        }
+        if ($PythonArguments.Count -eq 0) {
+            $PythonCommand = $null
+        }
+    }
+}
+
+if (-not $PythonCommand) {
+    $PythonCommand = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $PythonCommand -or $PythonCommand.Source -match '[\\/]Microsoft[\\/]WindowsApps[\\/]python(?:3)?\.exe$') {
+        throw "Kein unterstütztes Python 3.11-3.13 gefunden. Starte START_MINISOC.bat, um Python automatisch zu installieren."
+    }
+    & $PythonCommand.Source -c "import sys; sys.exit(0 if (3, 11) <= sys.version_info[:2] < (3, 14) else 1)" *> $null
+    if ($LASTEXITCODE -ne 0) {
+        throw "Mini-SOC benötigt Python 3.11, 3.12 oder 3.13."
+    }
+}
+
+$VenvPath = Join-Path $ProjectRoot ".venv"
+$VenvPython = Join-Path $VenvPath "Scripts\python.exe"
 if (-not (Test-Path $VenvPython)) {
     Write-Host "[1/7] Erstelle lokale Python-Umgebung..."
-    & $PythonCommand.Source @PythonArguments -m venv (Join-Path $ProjectRoot ".venv")
-    if ($LASTEXITCODE -ne 0) { throw "Virtuelle Umgebung konnte nicht erstellt werden." }
+    $VenvArguments = @()
+    $VenvArguments += $PythonArguments
+    $VenvArguments += @("-m", "venv", $VenvPath)
+    & $PythonCommand.Source @VenvArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Virtuelle Umgebung konnte nicht erstellt werden."
+    }
 } else {
     Write-Host "[1/7] Vorhandene Python-Umgebung wird verwendet."
 }
 
 Write-Host "[2/7] Installiere Projektabhängigkeiten..."
 & $VenvPython -m pip install --upgrade pip
-if ($LASTEXITCODE -ne 0) { throw "pip konnte nicht aktualisiert werden." }
+if ($LASTEXITCODE -ne 0) {
+    throw "pip konnte nicht aktualisiert werden."
+}
 & $VenvPython -m pip install -r (Join-Path $ProjectRoot "requirements.txt")
-if ($LASTEXITCODE -ne 0) { throw "Abhängigkeitsinstallation fehlgeschlagen." }
+if ($LASTEXITCODE -ne 0) {
+    throw "Abhängigkeitsinstallation fehlgeschlagen."
+}
 
 $ConfigPath = Join-Path $ProjectRoot "config\windows-sources.yaml"
 $ExamplePath = Join-Path $ProjectRoot "config\windows-sources.example.yaml"
@@ -57,11 +93,15 @@ Push-Location $ProjectRoot
 try {
     Write-Host "[3/7] Führe die vollständige automatisierte Test-Suite aus..."
     & $VenvPython -m pytest -q
-    if ($LASTEXITCODE -ne 0) { throw "Automatisierte Tests fehlgeschlagen. Autostart wurde nicht eingerichtet." }
+    if ($LASTEXITCODE -ne 0) {
+        throw "Automatisierte Tests fehlgeschlagen. Autostart wurde nicht eingerichtet."
+    }
 
     Write-Host "[4/7] Prüfe Python-Module auf Syntaxfehler..."
     & $VenvPython -m compileall -q src dashboard tests scripts
-    if ($LASTEXITCODE -ne 0) { throw "Python-Compilation fehlgeschlagen." }
+    if ($LASTEXITCODE -ne 0) {
+        throw "Python-Compilation fehlgeschlagen."
+    }
 
     Write-Host "[5/7] Prüfe die lokalen Windows-Eventlog-Leserechte..."
     & $VenvPython scripts/check_windows_setup.py --config $ConfigPath
@@ -80,10 +120,8 @@ try {
 
 if (-not $SkipAutostart) {
     Write-Host "[7/7] Richte Autostart für diesen Windows-Benutzer ein..."
-    $WindowsPowerShell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
     $AutostartScript = Join-Path $PSScriptRoot "install_windows_autostart.ps1"
-    & $WindowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $AutostartScript
-    if ($LASTEXITCODE -ne 0) { throw "Autostart konnte nicht eingerichtet werden." }
+    & $AutostartScript
 
     $DashboardReady = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
@@ -97,6 +135,7 @@ if (-not $SkipAutostart) {
             Start-Sleep -Seconds 1
         }
     }
+
     $CollectorReady = $false
     for ($attempt = 0; $attempt -lt 10; $attempt++) {
         $collectorTask = Get-ScheduledTask -TaskName "MiniSOC-Collector" -ErrorAction SilentlyContinue
@@ -106,9 +145,10 @@ if (-not $SkipAutostart) {
         }
         Start-Sleep -Seconds 1
     }
+
     if (-not $DashboardReady -or -not $CollectorReady) {
         Write-Warning "Collector oder Dashboard wurde nicht erfolgreich gestartet. Entferne den Autostart wieder."
-        & $WindowsPowerShell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "uninstall_windows.ps1")
+        & (Join-Path $PSScriptRoot "uninstall_windows.ps1")
         throw "Hintergrund-Smoke-Test fehlgeschlagen. Prüfe die Logs unter %LOCALAPPDATA%\MiniSOC\Runtime."
     }
     Start-Process "http://127.0.0.1:8501"

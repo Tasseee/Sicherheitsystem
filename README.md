@@ -13,15 +13,11 @@ pip install -r requirements.txt
 pytest -v
 ~~~
 
-### Windows: automatische Installation und Tests
+### Windows: Installation per Doppelklick
 
-Im Repository-Ordner PowerShell öffnen und genau diesen Befehl ausführen:
+Im Repository-Ordner **START_MINISOC.bat doppelklicken**. Die BAT startet den automatischen Bootstrap. Wenn kein getestetes Python 3.11-3.13 verfügbar ist, lädt sie den offiziellen Python Install Manager und anschließend Python 3.13 herunter. Danach richtet sie die virtuelle Umgebung ein, installiert Abhängigkeiten, führt Tests und Compilation aus, prüft die Eventlog-Leserechte, macht einen echten einmaligen Collector-Lauf und aktiviert den Autostart für dein Windows-Konto.
 
-~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_windows.ps1
-~~~
-
-Das Skript richtet .venv ein, installiert die Abhängigkeiten, führt die vollständige pytest-Suite und compileall aus, prüft die Eventlog-Berechtigungen, macht einen echten einmaligen Collector-Lauf und richtet anschließend den Autostart für dein aktuelles Windows-Konto ein. Collector und Dashboard starten dann bei jeder Anmeldung automatisch. Das Dashboard läuft nur lokal unter http://127.0.0.1:8501.
+Das Dashboard wird nach erfolgreicher Einrichtung unter http://127.0.0.1:8501 geöffnet. Python 3.13 wird bewusst verwendet, weil diese Version in der Projekt-CI getestet ist; neuere Python-Versionen werden nicht ungeprüft vorausgesetzt.
 
 **Steuerung:**
 
