@@ -1,19 +1,26 @@
 $ErrorActionPreference = "Stop"
-$StartScript = Join-Path $PSScriptRoot "start_mini_soc.ps1"
-$TaskName = "MiniSOC-Start"
+$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$TaskNames = @(
+    @{ Name = "MiniSOC-Collector"; Script = "run_windows_collector_task.ps1" },
+    @{ Name = "MiniSOC-Dashboard"; Script = "run_windows_dashboard_task.ps1" }
+)
 $CurrentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $WindowsPowerShell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
 
 if (-not (Test-Path $WindowsPowerShell)) { throw "Windows PowerShell wurde nicht gefunden: $WindowsPowerShell" }
-if (-not (Test-Path $StartScript)) { throw "Startskript fehlt: $StartScript" }
 
-$argument = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $StartScript + '"'
-$action = New-ScheduledTaskAction -Execute $WindowsPowerShell -Argument $argument
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $CurrentUser
 $principal = New-ScheduledTaskPrincipal -UserId $CurrentUser -LogonType Interactive -RunLevel Limited
-$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description "Startet Mini-SOC Collector und lokales Dashboard bei der Anmeldung dieses Benutzers." -Force | Out-Null
-Start-ScheduledTask -TaskName $TaskName
-Write-Host "Autostart '$TaskName' wurde für $CurrentUser eingerichtet und gestartet."
-Write-Host "Aus Sicherheitsgründen läuft die Aufgabe mit normalen Benutzerrechten."
+foreach ($item in $TaskNames) {
+    $runnerScript = Join-Path $PSScriptRoot $item.Script
+    if (-not (Test-Path $runnerScript)) { throw "Task-Skript fehlt: $runnerScript" }
+    $argument = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $runnerScript + '"'
+    $action = New-ScheduledTaskAction -Execute $WindowsPowerShell -Argument $argument -WorkingDirectory $ProjectRoot
+    Register-ScheduledTask -TaskName $item.Name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description "Mini-SOC: $($item.Name)" -Force | Out-Null
+    Write-Host "Aufgabe '$($item.Name)' für $CurrentUser registriert."
+}
+
+& (Join-Path $PSScriptRoot "start_mini_soc.ps1")
+if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "Mini-SOC-Aufgaben konnten nicht gestartet werden." }
