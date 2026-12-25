@@ -933,10 +933,13 @@ def setup_page(
                         "Windows-Sicherheitsrechte und soll nicht pauschal als Administrator laufen."
                     )
                     st.info(
-                        "Vorübergehend eingeschränkter Betrieb ist möglich, wenn du in "
-                        "config/windows-sources.yaml den nicht lesbaren Kanal ausdrücklich "
-                        "auf enabled: false setzt. Dann fehlen die zugehörigen Erkennungen "
-                        "(z. B. Security-Anmeldeereignisse), bis der Kanal wieder aktiviert ist."
+                        "Der Installer kann nach einer ausdrücklichen Bestätigung im "
+                        "eingeschränkten Modus fortfahren. Dabei werden nur Kanäle mit "
+                        "eindeutig verweigertem Lesezugriff deaktiviert; die vorherige "
+                        "Konfiguration wird gesichert. Ohne Security-Kanal fehlen Login- "
+                        "und Security-Log-Erkennungen. Du kannst einen Kanal später in "
+                        "config/windows-sources.yaml wieder mit enabled: true aktivieren, "
+                        "sobald der Lesezugriff funktioniert."
                     )
                 else:
                     st.error("Mindestens ein Kanal konnte nicht geprüft werden. Details stehen in der Tabelle.")
