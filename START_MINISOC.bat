@@ -1,5 +1,6 @@
 @echo off
 setlocal
+chcp 65001 >nul
 cd /d "%~dp0"
 title MINI-SOC // WINDOWS SECURITY CONSOLE
 color 0B
