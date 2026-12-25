@@ -184,3 +184,17 @@ Nach den zusätzlichen Szenarien 11 und 12 umfasst die lokal ausgeführte Regres
 - Regressionstests prüfen sowohl Treffer als auch negative Fälle (zu wenige Benutzer, private IP, verschiedene Hosts und Baseline-Unterdrückung).
 - Grenzen: sudo_command_burst misst nur die Häufigkeit von sudo-Events; das aktuelle Event-Schema enthält keinen separaten normalisierten Befehlsinhalt.
 - Die Erkennung ist batch-basiert. Scheduler, persistente Deduplizierung und weitere Prozess-/Datei-/Netzwerk-Collector sind weiterhin offen.
+
+
+## Detector-Nachprüfung – Phase-E-Härtung
+
+Die nachträgliche Prüfung hat folgende konkrete Fehlstellen geschlossen:
+
+- **Unabhängige Muster:** Password-Spray wird nicht mehr durch eine Distributed-SSH-Regel unterdrückt. Beide Findings können bei gleichzeitig erfüllten Bedingungen erscheinen.
+- **Distinct-Werte:** Events ohne nicht-leeren String für distinct_by werden vor der Zeitfensterzählung ausgeschlossen und können den Event-Schwellwert nicht auffüllen.
+- **Doppelte Event-IDs:** Eine Event-ID wird pro evaluate-Aufruf höchstens einmal gezählt.
+- **Event-Contract:** Dictionaries und Event-Objekte werden vor Auswertung zu einem Event normalisiert und validiert. Ungültige Einträge werden protokolliert übersprungen.
+- **Unmögliche YAML-Regel:** group_by und distinct_by dürfen nicht dasselbe Feld sein.
+- **Zeitfenstergrenze:** Ein Event genau am Ende des Fensters bleibt eingeschlossen; die vorhandene Vergleichslogik verwendet weiterhin eine inklusive Grenze.
+
+Sechs neue Regressionstests decken diese Fälle ab. Die endgültige Abnahme erfolgt über den GitHub-Actions-Lauf auf dem neuen main-Commit.

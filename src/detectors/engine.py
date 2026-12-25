@@ -84,6 +84,13 @@ def load_rules(path: str | Path) -> list[dict]:
             if value is not None and (not isinstance(value, str) or value not in ALLOWED_EVENT_FIELDS):
                 raise ValueError(f"Regel {rule_id}: ungültiges {field}-Feld")
 
+        if (
+            rule.get("group_by") is not None
+            and rule.get("distinct_by") is not None
+            and rule.get("group_by") == rule.get("distinct_by")
+        ):
+            raise ValueError(f"Regel {rule_id}: group_by und distinct_by müssen verschieden sein")
+
         min_distinct = rule.get("min_distinct")
         if rule.get("distinct_by") is None and min_distinct is not None:
             raise ValueError(f"Regel {rule_id}: min_distinct benötigt distinct_by")
@@ -172,18 +179,28 @@ def evaluate(events: Iterable[Event], rules: list[dict]) -> list[Finding]:
     Die Deduplizierung gilt nur innerhalb dieses Aufrufs; persistente Idempotenz
     benötigt später einen Scheduler-/Storage-Cursor.
     """
-    prepared: list[tuple[int, Event | dict, dict, datetime]] = []
+    prepared: list[tuple[int, Event, dict, datetime]] = []
+    seen_event_ids: set[str] = set()
     for index, event in enumerate(events):
-        values = _event_dict(event)
+        values: dict = {}
         try:
-            event_time = _parse_ts(values.get("timestamp"))
-        except ValueError as exc:
+            values = _event_dict(event)
+            normalized = Event.from_dict(values)
+            normalized.validate()
+            event_time = _parse_ts(normalized.timestamp)
+        except (TypeError, ValueError) as exc:
+            event_id = str(values.get("id", "unknown"))[:64] if isinstance(values, dict) else "unknown"
             logger.warning(
-                "Event mit ungültigem Zeitstempel wird übersprungen (id=%s): %s",
-                str(values.get("id", "unknown"))[:64], exc,
+                "Event mit ungültigem Contract/Zeitstempel wird übersprungen (id=%s): %s",
+                event_id, exc,
             )
             continue
-        prepared.append((index, event, values, event_time))
+
+        if normalized.id in seen_event_ids:
+            logger.warning("Doppeltes Event wird übersprungen (id=%s)", normalized.id[:64])
+            continue
+        seen_event_ids.add(normalized.id)
+        prepared.append((index, normalized, normalized.to_dict(), event_time))
 
     findings: list[Finding] = []
     covered_by_rule: dict[str, set[int]] = {}
@@ -201,18 +218,26 @@ def evaluate(events: Iterable[Event], rules: list[dict]) -> list[Finding]:
         if rule.get("ip_scope") == "global":
             matched = [item for item in matched if _is_global_ip(item[2].get("src_ip"))]
 
-        groups: dict[str, list[tuple[int, Event | dict, dict, datetime]]] = defaultdict(list)
+        distinct_by = rule.get("distinct_by")
+        if distinct_by:
+            # Events ohne den Distinct-Wert dürfen den Event-Schwellwert nicht auffüllen.
+            matched = [
+                item for item in matched
+                if isinstance(item[2].get(distinct_by), str)
+                and item[2][distinct_by].strip()
+            ]
+
+        groups: dict[str, list[tuple[int, Event, dict, datetime]]] = defaultdict(list)
         group_by = rule.get("group_by")
         for item in matched:
             group_value = item[2].get(group_by) if group_by else "_all"
-            if group_value is None or group_value == "":
+            if not isinstance(group_value, str) or not group_value.strip():
                 continue
-            groups[str(group_value)].append(item)
+            groups[group_value].append(item)
 
         rule_coverage: set[int] = set()
         window_delta = timedelta(seconds=rule.get("window_seconds", 60))
         threshold = rule.get("threshold", 1)
-        distinct_by = rule.get("distinct_by")
         min_distinct = rule.get("min_distinct", 0)
 
         for group in groups.values():

@@ -86,3 +86,17 @@ Die neue Distributed-Regel ist eine gezielte Burst-Erkennung, keine allgemeine E
 | repeated_external_root_logins | 3 erfolgreiche Root-Logins derselben globalen IP innerhalb 300 Sekunden | test_repeated_external_root_logins_are_aggregated, test_repeated_root_logins_from_private_source_do_not_trigger_external_rule |
 
 Die Schwellen bewerten Häufigkeit und Gruppierung, nicht die Legitimität einer Aktion. Insbesondere bedeutet ein sudo-Burst allein nicht, dass ein Befehl schädlich war; die aktuelle Event-Struktur speichert den Befehl noch nicht als eigenes normalisiertes Feld.
+
+
+## Zusätzliche Detection-Engine-Regressionen (Phase E)
+
+Die ursprünglichen 15 Szenarien bleiben unverändert. Zusätzlich sichern diese Engine-Verträge die korrekte Zählung:
+
+| Testfall | Erwartetes Ergebnis | Regressionstest |
+|---|---|---|
+| Password-Spray und verteilte Versuche treten gleichzeitig auf | Beide unabhängigen Findings bleiben sichtbar | test_password_spray_and_distributed_incidents_can_both_trigger |
+| distinct_by fehlt bei einem Teil der Events | Fehlende Werte zählen nicht zum Event-Schwellwert | test_missing_distinct_values_do_not_inflate_event_threshold |
+| Dieselbe Event-ID liegt mehrfach im Batch vor | Die ID wird nur einmal gezählt | test_duplicate_event_id_is_only_counted_once |
+| Event liegt genau auf der Fenstergrenze | Der Treffer wird eingeschlossen | test_window_boundary_is_inclusive |
+| group_by entspricht distinct_by | YAML-Regel wird beim Laden abgewiesen | test_group_by_and_distinct_by_cannot_be_the_same_field |
+| Event-Dictionary verletzt den Contract | Ungültiger Eintrag wird übersprungen, gültige Events werden weiter ausgewertet | test_malformed_event_dict_is_skipped_without_aborting_valid_detection |

@@ -53,3 +53,13 @@ Die 65.536-Zeichen-Grenze wird jetzt bereits beim Dateilesen durchgesetzt. Parse
 Die eingebaute Regeldatei enthält jetzt zehn validierte Regeln: ssh_bruteforce, distributed_ssh_failures, password_spray_from_source, repeated_failures_same_account, multiple_user_accounts_created, user_account_created, sudo_command_burst, repeated_external_root_logins, root_login_external und single_failed_login.
 
 Die sechs neuen Regeln wurden mit positiven und negativen Regressionstests abgedeckt. Die Engine unterstützt dafür bereits distinct_by/min_distinct und suppress_if_matched_by. Phase 8 (Isolation Forest) und Phase 9 (zeitliche Korrelation) bleiben geplant. Der produktive Dauerbetrieb ist wegen fehlendem Scheduler, Collector-Tailing und persistenter Alert-Deduplizierung weiterhin nicht abgenommen.
+
+
+## Update – Phase-E-Detector-Härtung
+
+- Unabhängige Detection-Muster werden nicht mehr gegenseitig unterdrückt, wenn sie nur unterschiedliche Dimensionen derselben Aktivität beschreiben.
+- distinct_by ist jetzt eine echte Eingangsbedingung für die Event-Zählung.
+- Event-Contract und Event-ID werden vor der Auswertung geprüft; doppelte IDs zählen pro Batch nur einmal.
+- Der Regel-Loader weist unmögliche Gruppierungs-Konfigurationen zurück.
+- Sechs zusätzliche Regressionstests decken diese Korrekturen und die inklusive Fenstergrenze ab.
+- Nächste Phase: Phase 8 – Isolation-Forest-Anomalie-Erkennung; der bestehende Scheduler-/Collector-Dauerbetrieb bleibt als separate Integrationsarbeit offen.

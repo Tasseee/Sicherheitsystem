@@ -83,3 +83,16 @@ Der Collector setzt dieselbe zentrale MAX_LOG_LINE_LENGTH-Konstante wie der Norm
 **Konsequenzen:** Die Erkennung nutzt nur die vorhandenen Actions und Event-Felder. Die sudo-Regel erkennt Häufigkeit, nicht den Inhalt eines Befehls, weil der bestehende Event-Vertrag kein normalisiertes command-Feld enthält. Schwellenwerte sind Startwerte und müssen im jeweiligen Heimnetz beobachtet und angepasst werden. Die Regeln arbeiten auf dem jeweils übergebenen Batch; ein permanenter Scheduler und dauerhafte Deduplizierung fehlen weiterhin.
 
 **Alternativen:** Das Event-Schema um Kommando-/Prozessdetails erweitern (separates Contract-/Migrationsthema), ausschließlich Einzelereignisse melden (mehr Alarmrauschen) oder einen externen SIEM-Regelsatz verwenden (größere Abhängigkeit).
+
+
+## ADR-008: Korrekte Zählung und unabhängige Detection-Dimensionen
+
+**Status:** Angenommen
+
+**Kontext:** Die Phase-7-Engine konnte dieselbe Event-ID mehrfach zählen, Events ohne distinct_by-Wert zur Mindestanzahl beitragen lassen und eine eigenständige Password-Spray-Regel durch eine Distributed-Regel unterdrücken. Außerdem akzeptierte der Regel-Loader eine unmögliche Konfiguration, in der group_by und distinct_by dasselbe Feld waren.
+
+**Entscheidung:** evaluate validiert jedes Event gegen den kanonischen Event-Contract, überspringt ungültige Einträge mit knapper Warnung und zählt eine Event-ID pro Auswertung höchstens einmal. Regeln mit distinct_by zählen nur Events mit einem nicht-leeren String in diesem Feld. Der Loader weist group_by == distinct_by zurück. Password-Spray und Distributed-SSH-Findings bleiben unabhängige Erkennungen; die Regel-Unterdrückung bleibt für echte Sammel-/Detail- bzw. Baseline-Duplikate erhalten.
+
+**Konsequenzen:** Fehlerhafte oder doppelt übergebene Event-Objekte blähen Schwellwerte nicht auf. Eine einzelne Aktivität kann mehrere Findings erzeugen, wenn sie unabhängige Muster erfüllt. Die Deduplizierung gilt nur innerhalb eines evaluate-Aufrufs; erneutes Einlesen derselben Rohzeile mit einer neuen UUID benötigt weiterhin stabile Collector-Cursor/Quell-Offsets.
+
+**Alternativen:** Globale Unterdrückung aller Events nach einem High-Finding (verliert unabhängige Muster), nur die Distinct-Anzahl ohne Event-Contract-Prüfung zählen (lässt ungültige Events in der Schwelle) oder Deduplizierung ausschließlich im Storage vornehmen (zu spät, wenn evaluate vor dem Insert läuft).

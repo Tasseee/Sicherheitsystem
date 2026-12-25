@@ -115,3 +115,12 @@ Die Größenbegrenzung liegt jetzt auch vor dem Parser im Collector. Eine sehr l
 ## Phase 7 – Grenzen der zehn Regeln
 
 Das aktuelle Regelpaket deckt Authentifizierungs- und einige Konto-/sudo-Ereignisse ab. Es ist kein vollständiger Endpunkt-Schutz: Prozessstarts, Netzwerkverbindungen, Dateiänderungen, Dienste und Betriebssystem-Audit-Events liefern noch keine kanonischen Events. Die sudo-Burst-Regel misst lediglich Aktionshäufigkeit und kann nicht beurteilen, ob ein konkreter Befehl gefährlich war. Schwellen sind Startwerte, keine universellen Regeln. Nächste Schritte: echte Betriebssystem-Collector, zusätzliche Contract-Felder nur mit Migration/Tests, danach persistente Eventfenster und Idempotenz.
+
+
+## Detector-Edge-Cases – Phase-E-Auflösung
+
+- Ein Event, das gleichzeitig Teil eines Password-Spray- und eines verteilten Konto-Angriffs ist, darf beide unabhängigen Findings stützen. Die frühere pauschale Unterdrückung konnte einen dieser Befunde verlieren.
+- Ein Event ohne Wert für distinct_by zählt nicht als gültiger Beitrag zu einer Regel, die unterschiedliche Quellen oder Benutzer benötigt.
+- Doppelte Event-IDs in einem evaluate-Batch werden nur einmal gezählt. Dies verhindert lokale Replay-Duplikate, ersetzt aber keinen persistenten Quellen-Cursor.
+- Fehlende Pflichtfelder, ungültige Actions oder nicht valide UUIDs in übergebenen Event-Dictionaries werden verworfen statt in einer Detection weiterverarbeitet.
+- Eine Regel, die nach demselben Feld gruppiert und Distinct-Werte verlangt, wird bereits beim Laden zurückgewiesen.

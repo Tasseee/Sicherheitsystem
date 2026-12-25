@@ -29,8 +29,7 @@ rules:
     min_distinct: 5
     threshold: 8
     window_seconds: 300
-    suppress_if_matched_by:
-      - distributed_ssh_failures
+
 
   - id: repeated_failures_same_account
     description: "Viele fehlgeschlagene Anmeldungen gegen dasselbe Benutzerkonto"
@@ -43,7 +42,6 @@ rules:
     suppress_if_matched_by:
       - ssh_bruteforce
       - distributed_ssh_failures
-      - password_spray_from_source
 
   - id: multiple_user_accounts_created
     description: "Mehrere neue Benutzerkonten auf demselben Host in kurzer Zeit"

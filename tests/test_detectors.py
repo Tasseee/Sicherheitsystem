@@ -331,3 +331,87 @@ def test_account_creation_burst_is_separated_by_host():
         for i in range(3)
     ]
     assert not _findings_for("multiple_user_accounts_created", events)
+
+
+def test_password_spray_and_distributed_incidents_can_both_trigger():
+    events = [
+        make_event(0, user="alice", src_ip="203.0.113.10"),
+        make_event(1, user="alice", src_ip="203.0.113.10"),
+        make_event(2, user="bob", src_ip="203.0.113.10"),
+        make_event(3, user="carol", src_ip="203.0.113.10"),
+        make_event(4, user="dave", src_ip="203.0.113.10"),
+        make_event(5, user="erin", src_ip="203.0.113.10"),
+        make_event(6, user="frank", src_ip="203.0.113.10"),
+        make_event(7, user="grace", src_ip="203.0.113.10"),
+        make_event(10, user="alice", src_ip="203.0.113.11"),
+        make_event(11, user="alice", src_ip="203.0.113.11"),
+        make_event(12, user="alice", src_ip="203.0.113.12"),
+        make_event(13, user="alice", src_ip="203.0.113.12"),
+    ]
+    rule_ids = {finding.rule_id for finding in evaluate(events, _rules())}
+    assert "distributed_ssh_failures" in rule_ids
+    assert "password_spray_from_source" in rule_ids
+
+
+def test_missing_distinct_values_do_not_inflate_event_threshold():
+    events = [
+        make_event(i * 40, user=f"user{i}", src_ip="203.0.113.20")
+        for i in range(5)
+    ]
+    events.extend(
+        make_event(200 + i * 40, user=None, src_ip="203.0.113.20")
+        for i in range(3)
+    )
+    assert not _findings_for("password_spray_from_source", events)
+
+
+def test_duplicate_event_id_is_only_counted_once():
+    event = make_event(0, src_ip="203.0.113.30")
+    findings = evaluate([event, event, event, event, event], _rules())
+    assert not any(f.rule_id == "ssh_bruteforce" for f in findings)
+    baseline = [f for f in findings if f.rule_id == "single_failed_login"]
+    assert len(baseline) == 1
+    assert baseline[0].event_count == 1
+
+
+def test_window_boundary_is_inclusive():
+    events = [
+        make_event(offset, src_ip="203.0.113.40")
+        for offset in (0, 15, 30, 45, 60)
+    ]
+    brute = _findings_for("ssh_bruteforce", events)
+    assert len(brute) == 1
+    assert brute[0].event_count == 5
+
+
+def test_group_by_and_distinct_by_cannot_be_the_same_field(tmp_path):
+    import yaml
+
+    custom = [{
+        "id": "impossible_rule",
+        "description": "Unmögliche distinct-Gruppierung",
+        "severity": "high",
+        "match": {"action": "login_failed"},
+        "group_by": "src_ip",
+        "distinct_by": "src_ip",
+        "min_distinct": 2,
+        "threshold": 3,
+    }]
+    path = tmp_path / "impossible-rules.yaml"
+    path.write_text(yaml.safe_dump({"rules": custom}), encoding="utf-8")
+    with pytest.raises(ValueError, match="müssen verschieden sein"):
+        load_rules(path)
+
+
+def test_malformed_event_dict_is_skipped_without_aborting_valid_detection(caplog):
+    valid = [make_event(i, src_ip="203.0.113.50") for i in range(5)]
+    malformed = {
+        "timestamp": "2025-12-25T14:00:10+00:00",
+        "action": "login_failed",
+        "src_ip": "203.0.113.50",
+        "user": "alice",
+    }
+    brute = _findings_for("ssh_bruteforce", valid + [malformed])
+    assert len(brute) == 1
+    assert brute[0].event_count == 5
+    assert "ungültigem Contract" in caplog.text

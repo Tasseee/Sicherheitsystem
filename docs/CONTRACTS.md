@@ -145,3 +145,12 @@ Die mitgelieferte `src/detectors/rules.yaml` enthält zehn Regeln. Sechs Regeln 
 | repeated_external_root_logins | login_success + user=root + globale src_ip | 3 / 300 s je IP | high |
 
 Die Reihenfolge der YAML-Regeln ist fachlich relevant: `suppress_if_matched_by` darf nur zuvor definierte Regeln referenzieren. Sammel-Findings unterdrücken passende Einzel-/Baseline-Meldungen für dieselben Event-Indizes innerhalb eines `evaluate`-Aufrufs. Das ist keine persistente Deduplizierung über mehrere Läufe.
+
+
+## Ergänzungen zum Detection-Regelvertrag (ADR-008)
+
+- Ein Event muss vor der Auswertung dem vollständigen Event-Contract entsprechen. Nicht valide Events werden mit einer Warnung übersprungen; sie dürfen gültige Events im selben Batch nicht blockieren.
+- Innerhalb eines evaluate-Aufrufs zählt eine Event-ID höchstens einmal. Das verhindert Mehrfachzählung desselben kanonischen Events im selben Batch. Die Deduplizierung ist nicht persistent und erkennt keine erneute Normalisierung identischer Rohzeilen mit neu erzeugter UUID.
+- Bei einer Regel mit distinct_by muss jedes gezählte Event einen nicht-leeren String für dieses Feld besitzen. Events ohne diesen Wert zählen weder zur Event-Schwelle noch zur Anzahl unterschiedlicher Werte.
+- group_by und distinct_by müssen verschieden sein. Dieselbe Gruppierungs- und Distinct-Dimension ist fachlich unmöglich, weil eine Gruppe dann nicht mehrere unterschiedliche Werte enthalten kann.
+- suppress_if_matched_by ist für echte Detail-/Baseline-Duplikate vorgesehen. Unabhängige Erkennungsdimensionen (z. B. Password-Spray nach Quell-IP und verteilte Fehlversuche nach Konto) dürfen einander nicht pauschal unterdrücken.
