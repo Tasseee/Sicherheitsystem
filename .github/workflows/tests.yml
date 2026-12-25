@@ -55,5 +55,13 @@ jobs:
               app.run(timeout=30)
               assert not app.exception, f"{page}: {app.exception}"
 
-          print("Alle sechs Dashboard-Seiten wurden ohne App-Ausnahme gestartet.")
+          app.toggle(key="demo_mode").set_value(True)
+          app.run(timeout=30)
+          assert not app.exception, f"Demo-Modus / {pages[0]}: {app.exception}"
+          for page in pages[1:]:
+              app.radio(key="main_navigation").set_value(page)
+              app.run(timeout=30)
+              assert not app.exception, f"Demo-Modus / {page}: {app.exception}"
+
+          print("Alle sechs Dashboard-Seiten liefen im Normal- und Demo-Modus ohne App-Ausnahme.")
           PY

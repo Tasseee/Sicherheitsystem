@@ -5,9 +5,10 @@ import hashlib
 import os
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
+from uuid import uuid4
 
 import pandas as pd
 import streamlit as st
@@ -17,7 +18,8 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from detectors.engine import load_rules  # noqa: E402
+from detectors.engine import evaluate, load_rules  # noqa: E402
+from normalizer.schema import Event  # noqa: E402
 from storage.db import get_recent_events, get_recent_findings, init_db  # noqa: E402
 
 MAX_EVENTS = 500
@@ -304,6 +306,67 @@ def _utc_hour(timestamp: str) -> datetime | None:
     return parsed.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
 
 
+def build_demo_events() -> list[Event]:
+    """Build short-lived synthetic events for an in-memory product tour.
+
+    These records are never inserted into SQLite. They are intentionally
+    marked as demo data and use documentation-only IP ranges.
+    """
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    records: list[tuple[int, str, str | None, str | None, str]] = []
+
+    for seconds_before in (55, 45, 35, 25, 15):
+        records.append((
+            seconds_before,
+            "login_failed",
+            "root",
+            "203.0.113.42",
+            "DEMO: Failed password for root from 203.0.113.42 port 22 ssh2",
+        ))
+    records.append((
+        8,
+        "login_success",
+        "root",
+        "203.0.113.42",
+        "DEMO: Accepted password for root from 203.0.113.42 port 22 ssh2",
+    ))
+
+    for seconds_before in (250, 220, 190, 160, 130):
+        records.append((
+            seconds_before,
+            "sudo_command",
+            "admin",
+            None,
+            "DEMO: admin executed a routine sudo command",
+        ))
+
+    for index, seconds_before in enumerate((420, 390, 360), start=1):
+        records.append((
+            seconds_before,
+            "user_added",
+            f"demo-user-{index}",
+            None,
+            f"DEMO: new user demo-user-{index} created",
+        ))
+
+    events: list[Event] = []
+    for seconds_before, action, user, src_ip, raw in records:
+        event = Event(
+            id=str(uuid4()),
+            timestamp=(now - timedelta(seconds=seconds_before)).isoformat(),
+            source="demo",
+            host="demo-workstation",
+            user=user,
+            src_ip=src_ip,
+            action=action,
+            raw=raw,
+        )
+        event.validate()
+        events.append(event)
+
+    return sorted(events, key=lambda event: event.timestamp, reverse=True)
+
+
 def overview_page(events: list[dict], findings: list[dict]) -> None:
     actions = Counter(event.get("action") for event in events)
     severities = Counter(finding.get("severity") for finding in findings)
@@ -403,6 +466,17 @@ def overview_page(events: list[dict], findings: list[dict]) -> None:
             hide_index=True,
             width="stretch",
         )
+
+    st.write("")
+    st.markdown('<div class="section-kicker">Dein erster Rundgang</div>', unsafe_allow_html=True)
+    st.subheader("In drei Schritten durchs Mini-SOC")
+    tour = st.columns(3)
+    tour[0].markdown("**1 · 🧭 Lage verstehen**")
+    tour[0].caption("Die Übersicht zeigt, welche Events und Findings geladen wurden.")
+    tour[1].markdown("**2 · 🚩 Alarm prüfen**")
+    tour[1].caption("Öffne ein Finding und lies, welches Muster die Regel erkannt hat.")
+    tour[2].markdown("**3 · 🔎 Quelle nachvollziehen**")
+    tour[2].caption("Suche im Event-Explorer nach Host, Benutzer oder Quell-IP.")
 
 
 def findings_page(findings: list[dict], rules_by_id: dict[str, dict]) -> None:
@@ -663,6 +737,12 @@ st.sidebar.markdown("**Betriebsmodus**")
 st.sidebar.markdown('<div class="soc-pill warning">● Snapshot · Read-only</div>', unsafe_allow_html=True)
 st.sidebar.caption("Lokale Ansicht · keine automatische Live-Aktualisierung")
 st.sidebar.caption("Rohlogs werden standardmäßig ausgeblendet.")
+demo_mode = st.sidebar.toggle(
+    "🧪 Demo-Daten anzeigen",
+    value=False,
+    key="demo_mode",
+    help="Zeigt synthetische Beispiele. Demo-Daten werden niemals in SQLite gespeichert.",
+)
 
 icon, headline, description = PAGES[page]
 st.markdown(
@@ -707,6 +787,21 @@ except Exception as exc:
     )
 
 loaded_at = datetime.now().astimezone().strftime("%H:%M:%S %Z")
+if demo_mode:
+    demo_events = build_demo_events()
+    events = [event.to_dict() for event in demo_events]
+    findings = (
+        [finding.to_dict() for finding in evaluate(demo_events, rules_cache)]
+        if rules_cache else []
+    )
+    st.markdown(
+        '<div class="muted-note">🧪 <b>DEMO-MODUS:</b> Die angezeigten Events sind '
+        'synthetische Beispiele auf einem fiktiven Host. Sie wurden nicht aus deinem '
+        'System gelesen und werden nicht in SQLite gespeichert. Die Detection-Regeln '
+        'laufen ganz normal über diese Demo-Ereignisse.</div>',
+        unsafe_allow_html=True,
+    )
+
 if page == "Übersicht":
     overview_page(events, findings)
 elif page == "Findings / Alarme":
