@@ -5,6 +5,9 @@ max_events: 100000
 
 # Each source is read independently; a failed channel defers detection for
 # the whole cycle. Security may require an account with permission to read it.
+# Only collect blocked Windows Filtering Platform connections (Event 5157).
+# Success-connection auditing (5156) is deliberately not collected.
+collect_blocked_network_events: false
 max_batch_records: 100
 sources:
   - source_id: windows-security
