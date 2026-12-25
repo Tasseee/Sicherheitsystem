@@ -18,32 +18,63 @@ $env:PATH = "$WindowsApps;$PythonBin;$env:PATH"
 function Test-CompatiblePython {
     $manager = Get-Command pymanager -ErrorAction SilentlyContinue
     if ($manager) {
+        # "exec" launches a runtime and errors when none is installed.
+        # "list" only inspects installed runtimes and returns no path when absent.
         foreach ($version in @("3.13", "3.12", "3.11")) {
-            & $manager.Source exec "-V:$version" -c "import sys; sys.exit(0 if sys.version_info[:2] == tuple(map(int, '$version'.split('.'))) else 1)" *> $null
+            $runtimePaths = @(& $manager.Source list --quiet --one --format=exe $version 2>$null)
             if ($LASTEXITCODE -eq 0) {
-                Write-Host "Kompatibles Python $version über Python Install Manager gefunden."
-                return $true
+                foreach ($runtimePath in $runtimePaths) {
+                    $runtimePath = ([string]$runtimePath).Trim()
+                    if (-not $runtimePath -or -not (Test-Path -LiteralPath $runtimePath -PathType Leaf)) {
+                        continue
+                    }
+
+                    & $runtimePath -c "import sys; sys.exit(0 if sys.version_info[:2] == tuple(map(int, '$version'.split('.'))) else 1)" *> $null
+                    if ($LASTEXITCODE -eq 0) {
+                        Write-Host "Kompatibles Python $version über Python Install Manager gefunden."
+                        return $true
+                    }
+                }
             }
         }
-    }
-
-    $launcher = Get-Command py -ErrorAction SilentlyContinue
-    if ($launcher) {
-        foreach ($version in @("3.13", "3.12", "3.11")) {
-            & $launcher.Source "-$version" -c "import sys; sys.exit(0 if sys.version_info[:2] == tuple(map(int, '$version'.split('.'))) else 1)" *> $null
-            if ($LASTEXITCODE -eq 0) {
-                Write-Host "Kompatibles Python $version über den Python Launcher gefunden."
-                return $true
+    } else {
+        # Only probe the legacy launcher when the install manager is absent.
+        # A failed version probe must not abort the bootstrap on a clean PC.
+        $launcher = Get-Command py -ErrorAction SilentlyContinue
+        if ($launcher) {
+            foreach ($version in @("3.13", "3.12", "3.11")) {
+                $launcherWorks = $false
+                try {
+                    & $launcher.Source "-$version" -c "import sys; sys.exit(0 if sys.version_info[:2] == tuple(map(int, '$version'.split('.'))) else 1)" *> $null
+                    $launcherWorks = ($LASTEXITCODE -eq 0)
+                } catch {
+                    $launcherWorks = $false
+                }
+                if ($launcherWorks) {
+                    Write-Host "Kompatibles Python $version über den Python Launcher gefunden."
+                    return $true
+                }
             }
         }
     }
 
     $python = Get-Command python -ErrorAction SilentlyContinue
-    if ($python -and $python.Source -notmatch '[\\/]Microsoft[\\/]WindowsApps[\\/]python(?:3)?\.exe$') {
-        & $python.Source -c "import sys; sys.exit(0 if (3, 11) <= sys.version_info[:2] < (3, 14) else 1)" *> $null
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host "Kompatible Python-Version über python.exe gefunden."
-            return $true
+    $pythonIsWindowsAppsAlias = $false
+    if ($python) {
+        $pythonIsWindowsAppsAlias = (
+            $python.Source -ieq (Join-Path $WindowsApps "python.exe") -or
+            $python.Source -ieq (Join-Path $WindowsApps "python3.exe")
+        )
+    }
+    if ($python -and -not $pythonIsWindowsAppsAlias) {
+        try {
+            & $python.Source -c "import sys; sys.exit(0 if (3, 11) <= sys.version_info[:2] < (3, 14) else 1)" *> $null
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "Kompatible Python-Version über python.exe gefunden."
+                return $true
+            }
+        } catch {
+            # Treat a broken/unlaunchable python.exe as unavailable.
         }
     }
 
