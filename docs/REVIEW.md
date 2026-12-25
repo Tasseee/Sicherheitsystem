@@ -119,24 +119,27 @@ Stand: Phase-7-Regelpaket mit zehn integrierten Regeln. Die Detector-Änderung w
 ## Dashboard – dashboard/app.py
 
 ### 🚨 BLOCKER
-- Keine Blocker im lokalen read-only Smoke-Umfang festgestellt; die Streamlit-Laufzeit wurde hier nicht separat gestartet.
+- Kein Blocker für die getestete lokale Read-only-Nutzung festgestellt. **Remote-Betrieb bleibt bis zur Einführung von Authentifizierung und Zugriffsschutz gesperrt.**
 
 ### ⚠️ WARNUNG
 - Authentifizierung und Rollenmodell sind nicht implementiert.
 - Remote-Betrieb ist vor Einführung von Zugriffsschutz nicht freigegeben.
-- Tabellen nutzen feste Recent-Limits; Pagination fehlt.
-- Die UI wurde mangels installierter Streamlit-Laufzeit nicht interaktiv gestartet.
+- Tabellen nutzen feste Recent-Limits; Pagination und ein persistenter Refresh-/Live-Modus fehlen.
+- Der CI-Smoke-Test prüft, dass alle sechs Seiten ohne Streamlit-App-Ausnahme starten. Er ersetzt keine visuelle Browserprüfung, keinen Berechtigungstest und keinen Integrationstest gegen echte Betriebssystem-Collector.
 
 ### 💡 VORSCHLAG
 - Authentifizierung und Zugriffsschutz vor Remote-Betrieb ergänzen.
-- Pagination und Refresh-Intervall bei wachsendem Datenvolumen einführen.
+- Pagination und ein kontrolliertes Refresh-Intervall bei wachsendem Datenvolumen einführen.
+- Browserbasierte UX-Prüfung ergänzen, sobald das Dashboard stärker interaktiv wird.
 
 ### ✅ WAS GUT IST
-- Zwei getrennte Tabellen für Events und Findings sind vorhanden.
-- Severity-Filter ist vorhanden.
-- Rohlogs werden in der Standard-Event-Tabelle ausgeblendet.
-- Datenbankinitialisierung wird beim Start aufgerufen.
-- Stacktraces werden nicht an Dashboard-Nutzer ausgegeben.
+- Sechs Seiten: Übersicht, Findings/Alarme, Events/Log-Explorer, Detection-Regeln, Systemstatus und Einstellungen/Informationen.
+- Kennzahlen und verständliche Regelbezeichnungen sind vorhanden.
+- Events und Findings werden getrennt angezeigt; Such-/Filterfunktionen sind vorhanden.
+- Rohlogs sind nicht standardmäßig im Event-Explorer sichtbar.
+- Dynamische HTML-Texte werden escaped; reduzierte Bewegung wird respektiert.
+- Datenbankinitialisierung wird beim Start aufgerufen; Stacktraces werden nicht an Dashboard-Nutzer ausgegeben.
+- GitHub Actions startet alle sechs Seiten per Streamlit AppTest auf Python 3.11, 3.12 und 3.13.
 
 ## Gesamturteil
 

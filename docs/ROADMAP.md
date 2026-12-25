@@ -63,3 +63,8 @@ Die sechs neuen Regeln wurden mit positiven und negativen Regressionstests abged
 - Der Regel-Loader weist unmögliche Gruppierungs-Konfigurationen zurück.
 - Sechs zusätzliche Regressionstests decken diese Korrekturen und die inklusive Fenstergrenze ab.
 - Nächste Phase: Phase 8 – Isolation-Forest-Anomalie-Erkennung; der bestehende Scheduler-/Collector-Dauerbetrieb bleibt als separate Integrationsarbeit offen.
+
+
+## Dashboard-Abnahme – CI-Status
+
+GitHub Actions startet alle sechs Dashboard-Seiten mit Streamlit AppTest auf Python 3.11, 3.12 und 3.13. Das bestätigt den grundlegenden Seitenstart ohne App-Ausnahme. Visuelle Browserprüfung, Authentifizierung/Rollen und Remote-Zugriffsschutz sind damit nicht abgenommen und bleiben vor Remote-Betrieb Pflicht.
