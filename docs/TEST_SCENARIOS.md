@@ -43,3 +43,9 @@ Hinweis: Ein unknown-Event erhält weiterhin einen ingestion-nahen UTC-Zeitstemp
 ### Szenario 15 – Collector-Eingangsgrenze
 
 Zusätzlich zum Normalizer-Test wird eine physische Logzeile mit dem 20-fachen der erlaubten Länge durch read_last_lines gelesen. Erwartung: Die gelieferte Zeile hat höchstens 65.536 Zeichen, endet mit ...[truncated], der Rest wird verworfen und die folgende normale Zeile bleibt verfügbar. Abgedeckt durch test_read_last_lines_bounds_single_huge_line_and_continues und test_read_last_lines_keeps_exact_maximum_length.
+
+
+### Szenarien 11 und 12 – zusätzliche Identitäts-Regressionen
+
+- Szenario 11: Eine leere Username-Position wird als unknown klassifiziert. Test: test_empty_username_is_not_classified_as_login.
+- Szenario 12: Ein legitimer Unicode-Buchstabe im Benutzernamen bleibt zulässig, während unsichtbare Formatzeichen abgewiesen werden. Test: test_unicode_letter_username_is_preserved plus test_zero_width_username_is_not_classified_as_login.

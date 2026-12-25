@@ -113,3 +113,17 @@ def test_parse_line_rejects_non_string_input_clearly():
         parse_line(None)
     with pytest.raises(TypeError):
         parse_lines([SAMPLE_FAILED, None])
+
+
+def test_empty_username_is_not_classified_as_login():
+    line = "Dec 25 14:03:22 mein-pc sshd[1]: Failed password for  from 1.2.3.4 port 22 ssh2"
+    event = parse_line(line)
+    assert event.action == "unknown"
+    assert event.user is None
+
+
+def test_unicode_letter_username_is_preserved():
+    line = "Dec 25 14:03:22 mein-pc sshd[1]: Failed password for élise from 1.2.3.4 port 22 ssh2"
+    event = parse_line(line)
+    assert event.action == "login_failed"
+    assert event.user == "élise"

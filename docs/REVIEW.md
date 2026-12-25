@@ -160,3 +160,8 @@ Regressionsteststand nach dieser Änderung: **40 Tests bestanden** (31 vorherige
 ### Collector-Nachprüfung – maximale Zeilenlänge
 
 Die frühere Warnung zur fehlenden maximalen Zeilenlänge ist für den Snapshot-Collector adressiert: read_last_lines liest nun mit begrenzten Chunks, gibt überlange Zeilen markiert und gekürzt zurück und verarbeitet die Folgezeile weiter. Datei-Rotation, persistente Offsets und kontinuierliches Tailen bleiben offen.
+
+
+### Abschließender Phase-B-Teststand
+
+Nach den zusätzlichen Szenarien 11 und 12 umfasst die lokal ausgeführte Regressionstestsuite **44 bestandene Tests**: 31 bisherige Tests, 9 Parser-Regressionen, 2 Collector-Grenztests und 2 Identitäts-Edge-Cases. compileall war ebenfalls erfolgreich.
