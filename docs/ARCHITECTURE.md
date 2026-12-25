@@ -6,11 +6,11 @@ Mini-SOC sammelt Authentifizierungsereignisse aus dem Heimnetzwerk, überführt 
 
 ## Die fünf Bausteine
 
-1. **Collector** (src/collector/auth_log.py) – Liest die letzten N Zeilen einer konfigurierten Auth-Logdatei. Kontinuierliches Tailen und Rotationserkennung sind noch nicht enthalten.
+1. **Collector** (src/collector/cursor.py, src/collector/service.py) – Liest Linux-Auth-Logdateien fortlaufend per Poll-Zyklus mit persistentem Byte-Cursor, vollständigen Zeilen, Dateiidentität, Rotation und persistentem Discard-Zustand. `src/collector/auth_log.py` bleibt als einfacher Snapshot-Collector erhalten.
 2. **Normalizer** (src/normalizer/) – Parst Syslog-/SSH-, sudo- und useradd-Zeilen, erzeugt UUIDv4-IDs und bildet Rohmeldungen auf die erlaubten Action-Werte ab.
-3. **Storage** (src/storage/) – Validiert und speichert Events und Findings in SQLite. Abfragen liefern die neuesten Datensätze mit begrenzter Ergebnismenge.
-4. **Detectors** (src/detectors/) – Lädt und validiert YAML-Regeln, gruppiert passende Events und erzeugt Findings.
-5. **Alerter** (src/alerter/) – Formatiert Findings und sendet sie bei vorhandenen Telegram-Zugangsdaten über die Bot-API.
+3. **Storage** (src/storage/) – Speichert Events, Quellpositionen, Dateigenerationen, Audit-Einträge und Finding-Evidenz in SQLite. Ingestion sowie Occurrence-/Evidence-Updates sind transaktional.
+4. **Detectors** (src/detectors/engine.py, src/detectors/correlation.py) – Führt die zehn YAML-Regeln mit Evidenz-Identität sowie zwei zeitliche Korrelationsfälle aus. Findings werden idempotent über Occurrence-Key und Evidence-Fingerprint gespeichert.
+5. **Alerter** (src/alerter/) – Formatiert neue Findings und kann nach ausdrücklicher lokaler Aktivierung per Telegram senden. Ohne Konfiguration bleibt der Netzwerkversand deaktiviert.
 
 ## Datenfluss
 
@@ -53,6 +53,10 @@ Die verbindlichen Feldnamen, Typen, Enum-Werte, Validierungsregeln und öffentli
 ## Laufzeitgrenzen
 
 - Der Normalizer verarbeitet aktuell RFC3164-artige Syslog-Zeitstempel ohne Jahr und ordnet sie heuristisch einem Jahr zu. Das Quellformat enthält keine Zeitzone; die implementierte Normalisierung verwendet UTC.
-- SQLite wird beim Start des Dashboard-Moduls initialisiert. Andere Aufrufer müssen die DB-Initialisierung vor Storage-Operationen selbst ausführen.
-- Der Detector liefert Findings zurück; Persistierung und Telegram-Versand sind getrennte Aufrufe.
-- Das Dashboard ist read-only und zeigt Rohlogs standardmäßig nicht an.
+- SQLite wird beim Poll-Start initialisiert. Das Dashboard initialisiert die Datenbank ebenfalls für die read-only Anzeige.
+- Start des Collector-Dienstes: `python scripts/run_collector.py --config config/sources.yaml`. Die Oberfläche und der Collector laufen als getrennte Prozesse.
+- Ein Poll-Zyklus verarbeitet alle konfigurierten Quellen in stabiler Reihenfolge. Erst bei erfolgreichem Abschluss aller Quellen wird eine gemeinsame Evaluation-Time gesetzt und korreliert.
+- YAML- und Phase-9-Findings werden mit stabilen Occurrence- und Evidenz-Identitäten gespeichert; wiederholte Polls erzeugen keine zweite logische Occurrence.
+- Telegram ist opt-in und best-effort; eine persistente Outbox fehlt.
+- Das Dashboard ist read-only und zeigt Rohlogs standardmäßig nicht an. Remote-Betrieb bleibt ohne Authentifizierung gesperrt.
+- Der Collector verarbeitet aktuell nur konfigurierte Linux-Auth-Logquellen. Prozesse, Netzwerkverbindungen, Dateiänderungen und Windows Event Logs fehlen.

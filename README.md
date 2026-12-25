@@ -13,11 +13,42 @@ pip install -r requirements.txt
 pytest -v
 ~~~
 
-Dashboard: streamlit run dashboard/app.py
+### Echte Logquelle einrichten (Linux)
+
+1. Konfiguration kopieren und Pfad anpassen:
+
+~~~bash
+cp config/sources.example.yaml config/sources.yaml
+nano config/sources.yaml
+~~~
+
+Debian/Ubuntu verwendet normalerweise `/var/log/auth.log`; Fedora/RHEL normalerweise `/var/log/secure`. Die Rotation `.1` bis `.10` wird standardmäßig erkannt. Nur lesbare Logdateien eintragen.
+
+2. Prüfen, ob der Collector einmal lesen und korrelieren kann:
+
+~~~bash
+python scripts/run_collector.py --config config/sources.yaml --once
+~~~
+
+3. Den Collector-Dienst in einem Terminal dauerhaft starten:
+
+~~~bash
+python scripts/run_collector.py --config config/sources.yaml
+~~~
+
+4. Das Dashboard in einem zweiten Terminal starten:
+
+~~~bash
+streamlit run dashboard/app.py
+~~~
+
+Die Oberfläche zeigt nur tatsächlich gespeicherte Events, Findings und Collector-Aktivitäten. Sie enthält keinen Demo-Modus. Der Collector-Dienst muss separat laufen; das Dashboard startet ihn nicht selbst.
+
+**Dateirechte:** Unter Debian/Ubuntu ist `/var/log/auth.log` häufig für die Gruppe `adm` lesbar. Prüfe zuerst die Dateirechte. Falls nötig, kann ein Administrator den lokalen Benutzer der passenden Log-Lesegruppe hinzufügen; danach neu anmelden. Starte nicht pauschal das gesamte Mini-SOC als root.
+
+Der Telegram-Versand ist standardmäßig deaktiviert. Für optionale Benachrichtigungen müssen `TELEGRAM_BOT_TOKEN` und `TELEGRAM_CHAT_ID` in der Umgebung gesetzt und `telegram_alerts: true` in der lokalen `config/sources.yaml` aktiviert werden. Ohne diese bewusste Aktivierung wird keine Nachricht versendet.
 
 Dokumentation: docs/SETUP.md, docs/ARCHITECTURE.md, docs/CONTRACTS.md, docs/ROADMAP.md, docs/AGENT_ROLES.md, docs/DECISIONS.md, docs/TEST_SCENARIOS.md, docs/CRITIQUE.md und docs/REVIEW.md.
-
-Der Telegram-Alerter liest TELEGRAM_BOT_TOKEN und TELEGRAM_CHAT_ID aus der Umgebung. Ohne diese Werte sendet er keine Nachrichten.
 
 
 ## Eingebaute Detection-Regeln
