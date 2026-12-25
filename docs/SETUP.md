@@ -137,15 +137,13 @@ Die Wiederherstellung aktiviert die Kopie nicht automatisch. Vor einer späteren
 
 Der Windows-Collector liest die lokalen Kanäle Security und System mit dem Windows-Bordmittel wevtutil.exe. Er normalisiert 4624/4625 (Anmeldungen), 4720 (Benutzerkonto), 4688 (Prozessstart), 7045 (Dienstinstallation) sowie 1102/104 als eigene `log_cleared`-Events. Ein geleertes Security-Protokoll erzeugt einen High-Severity-Hinweis; ein geleertes System-Protokoll einen Medium-Severity-Hinweis. Gespeichert werden bei diesen Ereignissen nur Event-ID und Kanal, keine Benutzer-/Domänen- oder Backup-Pfadwerte. Optional können PowerShell-Operational-Kanäle für Event 4104 ergänzt werden. CommandLine, ImagePath und ScriptBlockText werden absichtlich nicht in SQLite gespeichert; es bleiben nur reduzierte Metadaten erhalten.
 
-### Automatische Windows-Installation, Tests und Autostart
+### Automatische Windows-Installation per BAT
 
-Im Repository-Ordner in PowerShell:
+Im Repository-Ordner **START_MINISOC.bat doppelklicken**. Die BAT startet scripts/bootstrap_windows.ps1. Der Bootstrap prüft zunächst, ob Python 3.11, 3.12 oder 3.13 bereits verfügbar ist. Falls nicht, installiert er den offiziellen Python Install Manager über WinGet (Fallback: Python.org-AppInstaller) und lädt explizit Python 3.13 herunter. Danach startet er scripts/setup_windows.ps1.
 
-~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_windows.ps1
-~~~
+Der Setup-Schritt erstellt oder aktualisiert .venv, installiert alle Abhängigkeiten, führt pytest -q über das gesamte Projekt aus und kompiliert alle Python-Module. Danach prüft er den Lesezugriff auf jeden aktivierten Windows-Kanal und führt einen echten Collector-Lauf mit --once aus. Bei einem Fehler bricht die Einrichtung ab und richtet keinen Autostart ein.
 
-Der Installer erstellt oder aktualisiert .venv, installiert alle Abhängigkeiten, führt pytest -q über das gesamte Projekt aus und kompiliert alle Python-Module. Danach prüft er den Lesezugriff auf jeden aktivierten Windows-Kanal und führt einen echten Collector-Lauf mit --once aus. Bei einem Fehler bricht die Einrichtung ab und richtet keinen Autostart ein.
+WinGet und der AppInstaller beziehen den Python Install Manager aus offiziellen Windows-/Python-Quellen. Der Installer braucht Internetzugriff. Die Python-Runtime-Version 3.13 ist absichtlich gewählt, weil sie in der Projekt-CI getestet ist.
 
 Bei Erfolg wird eine Windows-Aufgabe namens MiniSOC-Start für das aktuell angemeldete Benutzerkonto registriert. Sie startet Collector und Dashboard bei der nächsten Anmeldung sowie unmittelbar nach der Installation. Die Aufgabe läuft mit normalen Benutzerrechten. Das Dashboard bindet ausschließlich an 127.0.0.1:8501.
 

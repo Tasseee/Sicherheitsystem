@@ -78,6 +78,7 @@ jobs:
         shell: pwsh
         run: |
           $files = @(
+            "scripts/bootstrap_windows.ps1",
             "scripts/setup_windows.ps1",
             "scripts/install_windows_autostart.ps1",
             "scripts/start_mini_soc.ps1",
@@ -96,3 +97,8 @@ jobs:
             }
             Write-Host "[OK] $file"
           }
+          $bat = Get-Content "START_MINISOC.bat" -Raw
+          if (-not $bat.Contains("scripts\bootstrap_windows.ps1")) {
+            throw "START_MINISOC.bat does not call the Python bootstrap."
+          }
+          Write-Host "[OK] START_MINISOC.bat"

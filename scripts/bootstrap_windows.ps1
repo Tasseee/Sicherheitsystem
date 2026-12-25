@@ -4,6 +4,9 @@ Set-StrictMode -Version Latest
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $ProjectRoot
 
+# Avoid an implicit "latest" runtime install while probing; install the tested tag explicitly.
+$env:PYTHON_MANAGER_AUTOMATIC_INSTALL = "false"
+
 if ($env:OS -ne "Windows_NT") {
     throw "Der automatische Installer benötigt Windows 10 oder neuer."
 }
@@ -63,7 +66,9 @@ if (-not (Test-CompatiblePython)) {
             if ($LASTEXITCODE -eq 0) {
                 $managerInstalled = $true
             } else {
-                Write-Warning "WinGet-Installation schlug fehl. Versuche den offiziellen Python.org-AppInstaller."
+                Write-Warning "WinGet-Installation schlug fehl. Prüfe, ob der Manager dennoch installiert wurde."
+                $managerPackage = Get-AppxPackage -Name PythonSoftwareFoundation.PythonManager -ErrorAction SilentlyContinue
+                $managerInstalled = [bool]$managerPackage
             }
         }
 
@@ -84,7 +89,7 @@ if (-not (Test-CompatiblePython)) {
         if (-not $managerCommand) {
             $managerAlias = Join-Path $WindowsApps "pymanager.exe"
             if (Test-Path $managerAlias) {
-                $managerCommand = Get-Item $managerAlias
+                $managerCommand = [pscustomobject]@{ Source = $managerAlias }
             }
         }
         if ($managerCommand) { break }
