@@ -69,3 +69,21 @@ Die aktuelle YAML-Regeldatei enthält zehn validierte Regeln:
 | single_failed_login | Low-Severity-Baseline für nicht anderweitig abgedeckte Fehlversuche | jedes verbleibende Event |
 
 Die Schwellen sind konfigurierbare Startwerte für ein Heimnetz und keine universellen Grenzwerte. Die Erkennung nutzt nur Felder, die im aktuellen Event-Vertrag vorhanden sind; sie interpretiert beispielsweise noch keine einzelnen sudo-Befehle. Die Regeln ersetzen keine vollständige Endpoint-Erkennung.
+
+
+## SQLite-Backup und Wiederherstellung
+
+Die Datenbank läuft im WAL-Modus. Für konsistente Sicherungen wird deshalb die SQLite-Online-Backup-API verwendet und nicht nur die Datei `data/soc.db` kopiert.
+
+~~~bash
+# Datenbank sichern (Standardziel: backups/soc-<UTC-Zeitstempel>.sqlite3)
+python scripts/manage_db.py backup
+
+# Backup prüfen
+python scripts/manage_db.py verify backups/soc-<zeitstempel>.sqlite3
+
+# In einen neuen Pfad wiederherstellen (vorhandene Dateien werden nie überschrieben)
+python scripts/manage_db.py restore backups/soc-<zeitstempel>.sqlite3 --target data/soc-restored.db
+~~~
+
+Die Wiederherstellung erstellt absichtlich nur eine geprüfte Kopie an einem neuen Zielpfad. Sie ersetzt nicht automatisch die aktive Datenbank. Backups enthalten sensible Authentifizierungs- und Kontometadaten: Das Verzeichnis `backups/` ist deshalb von Git ausgeschlossen und sollte zusätzlich durch passende Dateisystemrechte und eine getrennte, geschützte Sicherung geschützt werden. Automatische Zeitplanung, Aufbewahrung und Off-Host-Backups sind nicht enthalten.

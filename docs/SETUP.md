@@ -116,3 +116,18 @@ Telegram ist standardmäßig deaktiviert. Für einen bewusst aktivierten Best-Ef
 - `telegram_alerts: true` in `config/sources.yaml` setzen.
 
 Die Zustellung besitzt noch keine persistente Outbox und ist daher nicht Exactly-once. Ein Datenbank-Commit und ein externer Telegram-Versand können nicht atomar gekoppelt werden.
+
+
+## SQLite-Backup, Prüfung und Wiederherstellung
+
+Die SQLite-Datenbank verwendet WAL. Erstelle Backups daher mit der Online-Backup-API des Projekts, nicht mit einer einfachen Dateikopie:
+
+~~~bash
+python scripts/manage_db.py backup
+python scripts/manage_db.py verify backups/soc-<zeitstempel>.sqlite3
+python scripts/manage_db.py restore backups/soc-<zeitstempel>.sqlite3 --target data/soc-restored.db
+~~~
+
+Ohne `--output` legt `backup` ein zeitgestempeltes Backup unter `backups/` ab. `verify` kontrolliert SQLite-Integrität, Fremdschlüssel und die Kern-Tabellen. `restore` prüft das Backup erneut und erstellt eine konsistente Kopie ausschließlich an einem neuen, noch nicht existierenden Zielpfad. Bestehende Datenbankdateien werden nie überschrieben.
+
+Die Wiederherstellung aktiviert die Kopie nicht automatisch. Vor einer späteren manuellen Umstellung müssen Collector und Dashboard beendet und der gewünschte Datenbankwechsel bewusst geplant werden. Backups enthalten sensible Sicherheitsereignisse und müssen entsprechend geschützt werden. Automatische Retention, Backup-Zeitplanung und eine externe Off-Host-Kopie sind weiterhin nicht implementiert.
