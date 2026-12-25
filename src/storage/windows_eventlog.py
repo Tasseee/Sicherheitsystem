@@ -213,3 +213,15 @@ def commit_batch(
         "cursor_version": current["cursor_version"],
         "generation_id": current["generation_id"],
     }
+
+
+def get_sources() -> list[dict]:
+    """Return all registered Windows channel cursors for local status display."""
+    with db._get_conn() as connection:
+        rows = connection.execute(
+            """SELECT source_id, channel, generation_id, last_record_id,
+                      cursor_version, initialized, created_at, updated_at
+               FROM windows_eventlog_sources
+               ORDER BY channel, source_id"""
+        ).fetchall()
+    return [_decode(row) for row in rows]  # type: ignore[misc]
