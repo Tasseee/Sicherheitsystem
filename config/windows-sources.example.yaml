@@ -13,3 +13,12 @@ sources:
   - source_id: windows-system
     channel: System
     enabled: true
+  # Optional. Script Block Logging is not enabled by default. When enabled,
+  # Windows stores script text in its own Event Log; Mini-SOC stores metadata only.
+  - source_id: windows-powershell-51
+    channel: Microsoft-Windows-PowerShell/Operational
+    enabled: false
+  # Optional channel for PowerShell 7 (if its event provider is registered).
+  - source_id: windows-powershell-7
+    channel: PowerShellCore/Operational
+    enabled: false

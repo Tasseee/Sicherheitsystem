@@ -1,6 +1,6 @@
 # Mini-SOC – Interface-Vertrag
 
-Version: 1.1 – umgesetzt durch die Datamodelle in src/normalizer/schema.py.
+Version: 1.2 – additive Windows-Telemetrie-Action-Werte; umgesetzt durch src/normalizer/schema.py.
 
 ## Event-Schema
 
@@ -42,7 +42,13 @@ EventAction erlaubt exakt:
 - login_failed
 - sudo_command
 - user_added
+- process_start
+- powershell_process_start
+- powershell_script_block
+- service_installed
 - unknown
+
+Für Windows-Prozess-, PowerShell- und Dienst-Ereignisse enthält das Feld **raw** bewusst nur reduzierte Metadaten. CommandLine, ImagePath und ScriptBlockText werden nicht persistiert, da sie Tokens, Skriptinhalte oder personenbezogene Daten enthalten können.
 
 Interne Parserergebnisse werden vor der Ausgabe auf diese Werte abgebildet. invalid_user ist kein kanonischer Action-Wert.
 

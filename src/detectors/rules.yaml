@@ -146,3 +146,23 @@ rules:
     group_by: id
     threshold: 1
     window_seconds: 1
+
+  - id: windows_service_installed
+    description: "Neuer Windows-Dienst wurde registriert; Herkunft und Zweck prüfen"
+    severity: medium
+    match:
+      source: windows_system
+      action: service_installed
+    group_by: id
+    threshold: 1
+    window_seconds: 1
+
+  - id: windows_powershell_script_block_burst
+    description: "Ungewöhnlich viele PowerShell-Script-Block-Fragmente in kurzer Zeit"
+    severity: low
+    match:
+      source: windows_powershell
+      action: powershell_script_block
+    group_by: host
+    threshold: 30
+    window_seconds: 60

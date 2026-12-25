@@ -57,7 +57,7 @@ def test_bootstrap_persists_recent_events_and_advances_over_unmapped_records(tmp
     now = datetime.now(timezone.utc)
     records = [
         WindowsEventRecord(1, _xml(1, 4625, now - timedelta(seconds=30))),
-        WindowsEventRecord(2, _xml(2, 4688, now - timedelta(seconds=20))),
+        WindowsEventRecord(2, _xml(2, 6000, now - timedelta(seconds=20))),
         WindowsEventRecord(3, _xml(3, 4625, now - timedelta(seconds=10))),
     ]
 
@@ -231,3 +231,33 @@ def test_windows_events_do_not_enter_phase9_ssh_temporal_correlation():
         src_ip="203.0.113.8",
     ))
     assert correlate_events(events, now + timedelta(seconds=1)) == []
+
+    
+def test_service_install_event_creates_windows_finding(tmp_db):
+    now = datetime.now(timezone.utc)
+    from tests.test_windows_eventlog import _xml as event_xml
+    record = WindowsEventRecord(
+        1,
+        event_xml(7045, 1, data={
+            "ServiceName": "ExampleService",
+            "StartType": "auto start",
+            "ImagePath": r"C:\Example\svc.exe",
+        }, timestamp=now.isoformat().replace("+00:00", "Z")),
+    )
+    result = poll_once(
+        [_source("system-main", "System")],
+        reader=lambda channel, *, after_record_id, limit: [record] if after_record_id is None else [],
+    )
+    assert result["ok"] is True
+    findings = db.get_recent_findings(20)
+    assert any(item["rule_id"] == "windows_service_installed" for item in findings)
+
+
+def test_powershell_channel_is_allowed_but_remains_opt_in(tmp_db):
+    config = validate_windows_config({
+        "sources": [
+            {"source_id": "security-main", "channel": "Security"},
+            {"source_id": "powershell-main", "channel": "Microsoft-Windows-PowerShell/Operational", "enabled": False},
+        ]
+    })
+    assert config["sources"] == [_source()]

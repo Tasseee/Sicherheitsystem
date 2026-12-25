@@ -7,6 +7,7 @@ are mapped in this first Windows MVP.
 from __future__ import annotations
 
 import ipaddress
+import ntpath
 import os
 import re
 import subprocess
@@ -19,21 +20,39 @@ from typing import Any, Callable
 
 from normalizer.schema import Event, EventAction, MAX_LOG_LINE_LENGTH
 
-ALLOWED_CHANNELS = {"Security", "System"}
+POWERSHELL_CHANNELS = {
+    "Microsoft-Windows-PowerShell/Operational",
+    "PowerShellCore/Operational",
+}
+ALLOWED_CHANNELS = {"Security", "System", *POWERSHELL_CHANNELS}
 MAX_BATCH_RECORDS = 500
+MAX_POWERSHELL_BATCH_RECORDS = 20
 MAX_XML_OUTPUT_BYTES = 32 * 1024 * 1024
 COMMAND_TIMEOUT_SECONDS = 30
 _TRUNCATION_MARKER = "...[truncated]"
+_CHANNEL_SOURCES = {
+    "Security": "windows_security",
+    "System": "windows_system",
+    "Microsoft-Windows-PowerShell/Operational": "windows_powershell",
+    "PowerShellCore/Operational": "windows_powershell",
+}
 _SUPPORTED_IDS = {
-    "Security": {4624, 4625, 4720, 1102},
-    "System": {104},
+    "Security": {4624, 4625, 4720, 1102, 4688, 4697},
+    "System": {104, 7045},
+    "Microsoft-Windows-PowerShell/Operational": {4104},
+    "PowerShellCore/Operational": {4104},
 }
 _ACTIONS = {
     ("Security", 4624): EventAction.LOGIN_SUCCESS.value,
     ("Security", 4625): EventAction.LOGIN_FAILED.value,
     ("Security", 4720): EventAction.USER_ADDED.value,
     ("Security", 1102): EventAction.UNKNOWN.value,
+    ("Security", 4688): EventAction.PROCESS_START.value,
+    ("Security", 4697): EventAction.SERVICE_INSTALLED.value,
     ("System", 104): EventAction.UNKNOWN.value,
+    ("System", 7045): EventAction.SERVICE_INSTALLED.value,
+    ("Microsoft-Windows-PowerShell/Operational", 4104): EventAction.POWERSHELL_SCRIPT_BLOCK.value,
+    ("PowerShellCore/Operational", 4104): EventAction.POWERSHELL_SCRIPT_BLOCK.value,
 }
 
 
@@ -84,6 +103,30 @@ def _safe_user(value: str | None) -> str | None:
     if any(unicodedata.category(char).startswith("C") for char in candidate):
         return None
     return candidate
+
+
+def _safe_text(value: str | None, *, max_length: int = 256) -> str | None:
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()
+    if not candidate or len(candidate) > max_length:
+        return None
+    if any(unicodedata.category(char).startswith("C") for char in candidate):
+        return None
+    return candidate
+
+
+def _safe_process_basename(value: str | None) -> str | None:
+    candidate = _safe_text(value, max_length=1024)
+    if candidate is None:
+        return None
+    basename = ntpath.basename(candidate.strip(chr(34)).replace("/", chr(92)))
+    return _safe_text(basename, max_length=128)
+
+
+def _safe_number(value: str | None) -> str | None:
+    candidate = _safe_text(value, max_length=12)
+    return candidate if candidate is not None and candidate.isdigit() else None
 
 
 def _safe_ip(value: str | None) -> str | None:
@@ -146,6 +189,7 @@ def parse_event_xml(xml_text: str, channel: str) -> tuple[int, Event | None]:
     ):
         host = "unknown"
 
+    source = _CHANNEL_SOURCES[channel]
     raw = xml_text
     action = _ACTIONS[(channel, numeric_event_id)]
     data = _data_fields(root)
@@ -157,6 +201,34 @@ def parse_event_xml(xml_text: str, channel: str) -> tuple[int, Event | None]:
         src_ip = _safe_ip(data.get("IpAddress"))
     elif numeric_event_id == 4720:
         user = _safe_user(data.get("TargetUserName"))
+    elif numeric_event_id == 4688:
+        user = _safe_user(data.get("SubjectUserName"))
+        process_name = _safe_process_basename(data.get("NewProcessName")) or "unknown"
+        parent_name = (
+            _safe_process_basename(data.get("ParentProcessName") or data.get("CreatorProcessName"))
+            or "unknown"
+        )
+        if process_name.casefold() in {"powershell.exe", "pwsh.exe"}:
+            action = EventAction.POWERSHELL_PROCESS_START.value
+        # CommandLine is deliberately not retained: it can contain tokens or personal data.
+        raw = f"EventID=4688; Process={process_name}; Parent={parent_name}"
+    elif numeric_event_id in {4697, 7045}:
+        if numeric_event_id == 4697:
+            user = _safe_user(data.get("SubjectUserName"))
+        service_name = _safe_text(data.get("ServiceName"), max_length=256) or "unknown"
+        start_type = _safe_text(data.get("StartType"), max_length=32) or "unknown"
+        raw = f"EventID={numeric_event_id}; ServiceName={service_name}; StartType={start_type}"
+        # ImagePath and service command arguments are intentionally not retained.
+    elif numeric_event_id == 4104:
+        script_block_id = _safe_text(data.get("ScriptBlockId"), max_length=64) or "unknown"
+        message_number = _safe_number(data.get("MessageNumber")) or "?"
+        message_total = _safe_number(data.get("MessageTotal")) or "?"
+        script_text = data.get("ScriptBlockText") or ""
+        # ScriptBlockText may include credentials or personal data; store metadata only.
+        raw = (
+            f"EventID=4104; ScriptBlockId={script_block_id}; "
+            f"Fragment={message_number}/{message_total}; ScriptChars={len(script_text)}"
+        )
 
     if len(raw) > MAX_LOG_LINE_LENGTH:
         raw = raw[: MAX_LOG_LINE_LENGTH - len(_TRUNCATION_MARKER)] + _TRUNCATION_MARKER
@@ -167,7 +239,7 @@ def parse_event_xml(xml_text: str, channel: str) -> tuple[int, Event | None]:
     event = Event(
         id=str(uuid.uuid4()),
         timestamp=timestamp.isoformat(),
-        source=f"windows_{channel.lower()}",
+        source=source,
         host=host,
         action=action,
         raw=raw,
@@ -252,6 +324,8 @@ def query_event_records(
         raise ValueError("after_record_id must be a non-negative integer or None")
     if os.name != "nt" and runner is None:
         raise WindowsEventLogError("Windows Event Log collection is only available on Windows")
+    if channel in POWERSHELL_CHANNELS:
+        limit = min(limit, MAX_POWERSHELL_BATCH_RECORDS)
 
     command = [executable, "qe", channel]
     if after_record_id is None:

@@ -53,7 +53,7 @@ Dokumentation: docs/SETUP.md, docs/ARCHITECTURE.md, docs/CONTRACTS.md, docs/ROAD
 
 ## Eingebaute Detection-Regeln
 
-Die aktuelle YAML-Regeldatei enthält zehn Linux- und drei Windows-Regeln:
+Die aktuelle YAML-Regeldatei enthält zehn Linux- und fünf Windows-Regeln:
 
 | Regel | Erkennung | Standardfenster / Schwelle |
 |---|---|---|
@@ -67,6 +67,8 @@ Die aktuelle YAML-Regeldatei enthält zehn Linux- und drei Windows-Regeln:
 | repeated_external_root_logins | Wiederholte externe Root-Logins derselben IP | 3 in 300 Sekunden |
 | root_login_external | Einzelner externer Root-Login | jedes Event |
 | single_failed_login | Low-Severity-Baseline für nicht anderweitig abgedeckte Fehlversuche | jedes verbleibende Event |
+| windows_service_installed | Neuer Windows-Dienst registriert | jedes Event |
+| windows_powershell_script_block_burst | Hohe Rate von PowerShell-Script-Block-Fragmenten | 30 in 60 Sekunden |
 
 Die Schwellen sind konfigurierbare Startwerte für ein Heimnetz und keine universellen Grenzwerte. Die Erkennung nutzt nur Felder, die im aktuellen Event-Vertrag vorhanden sind; sie interpretiert beispielsweise noch keine einzelnen sudo-Befehle. Die Regeln ersetzen keine vollständige Endpoint-Erkennung.
 
@@ -99,6 +101,8 @@ python scripts/run_windows_collector.py --config config/windows-sources.yaml --o
 python scripts/run_windows_collector.py --config config/windows-sources.yaml
 ~~~
 
-Das liest die Windows-Kanäle `Security` und `System`. Der erste MVP normalisiert 4624/4625 (Anmeldungen) und 4720 (neue Konten) aus `Security`; Log-Clear-Events sind als `unknown` sichtbar. Der erste Start liest maximal die neuesten `max_batch_records` pro Kanal; nachfolgende Polls verwenden einen persistenten Record-ID-Cursor. Das Dashboard läuft separat mit `streamlit run dashboard/app.py`.
+Das liest die Windows-Kanäle Security und System. Normalisiert werden 4624/4625 (Anmeldungen), 4720 (neue Konten), 4688 (Prozessstarts) und 7045 (Dienstinstallationen). PowerShell 4104 ist über die optionalen, standardmäßig deaktivierten Quellen Microsoft-Windows-PowerShell/Operational oder PowerShellCore/Operational verfügbar. Der erste Start liest maximal die neuesten max_batch_records pro Kanal; nachfolgende Polls verwenden einen persistenten Record-ID-Cursor. Das Dashboard läuft separat mit streamlit run dashboard/app.py.
+
+CommandLine, ImagePath und ScriptBlockText werden aus Datenschutzgründen nicht in SQLite gespeichert. Script-Block-Logging muss bewusst separat aktiviert werden und kann sensible Skriptinhalte im Windows-eigenen Event Log ablegen; die Beispielquellen bleiben deshalb deaktiviert.
 
 Der Zugriff auf den Security-Kanal kann besondere Leserechte erfordern. Die Einrichtung ist noch kein vollständiger Endpoint-Monitor: Prozess-, Netzwerk- und Datei-Telemetrie fehlen. Auf dem echten Ziel-PC muss der Collector noch separat validiert werden.

@@ -236,11 +236,14 @@ def _findings_for(rule_id, events):
 
 def test_builtin_ruleset_contains_linux_and_windows_rules():
     rules = _rules()
-    assert len(rules) == 13
-    assert len({rule["id"] for rule in rules}) == 13
-    assert sum(rule["id"].startswith("windows_") for rule in rules) == 3
+    assert len(rules) == 15
+    assert len({rule["id"] for rule in rules}) == 15
+    assert sum(rule["id"].startswith("windows_") for rule in rules) == 5
     assert all(rule["match"].get("source") == "ssh" for rule in rules if not rule["id"].startswith("windows_"))
-    assert all(rule["match"].get("source") == "windows_security" for rule in rules if rule["id"].startswith("windows_"))
+    assert all(
+        rule["match"].get("source") in {"windows_security", "windows_system", "windows_powershell"}
+        for rule in rules if rule["id"].startswith("windows_")
+    )
 
 
 def test_password_spray_detects_many_users_from_one_source():
@@ -493,3 +496,28 @@ def test_linux_ssh_rules_do_not_match_windows_security_events():
         "single_failed_login",
     } for rule_id in rule_ids)
     assert "windows_failed_logons_by_source_ip" in rule_ids
+
+    
+def test_windows_service_install_rule_is_present_and_scoped():
+    event = Event(
+        id=str(uuid4()), timestamp=BASE.isoformat(), source="windows_system",
+        host="PC-01", action="service_installed", raw="EventID=7045",
+    )
+    findings = _findings_for("windows_service_installed", [event])
+    assert len(findings) == 1
+    assert findings[0].severity == "medium"
+
+
+def test_windows_powershell_script_block_burst_is_low_severity():
+    events = [
+        Event(
+            id=str(uuid4()), timestamp=(BASE + timedelta(seconds=index)).isoformat(),
+            source="windows_powershell", host="PC-01",
+            action="powershell_script_block", raw="EventID=4104 metadata",
+        )
+        for index in range(30)
+    ]
+    findings = _findings_for("windows_powershell_script_block_burst", events)
+    assert len(findings) == 1
+    assert findings[0].event_count == 30
+    assert findings[0].severity == "low"

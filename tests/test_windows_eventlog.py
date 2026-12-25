@@ -64,7 +64,7 @@ def test_security_and_system_log_clear_events_are_stored_as_unknown():
 
 
 def test_unmapped_event_id_is_consumed_but_not_normalized():
-    record_id, event = parse_event_xml(_xml(4688, 15), "Security")
+    record_id, event = parse_event_xml(_xml(6000, 15), "Security")
     assert record_id == 15
     assert event is None
 
@@ -159,3 +159,100 @@ def test_control_and_format_characters_are_not_used_as_user_identity():
     assert event is not None
     assert event.action == "login_failed"
     assert event.user is None
+
+    
+def test_process_creation_event_stores_names_but_not_command_line():
+    _, event = parse_event_xml(
+        _xml(4688, 31, data={
+            "SubjectUserName": "alice",
+            "NewProcessName": r"C:\Windows\System32\powershell.exe",
+            "ParentProcessName": r"C:\Windows\explorer.exe",
+            "CommandLine": "powershell.exe -Token VERY_SECRET_VALUE",
+        }),
+        "Security",
+    )
+    assert event is not None
+    assert event.source == "windows_security"
+    assert event.action == "powershell_process_start"
+    assert event.user == "alice"
+    assert "powershell.exe" in event.raw
+    assert "explorer.exe" in event.raw
+    assert "VERY_SECRET_VALUE" not in event.raw
+    assert "CommandLine" not in event.raw
+
+
+def test_non_powershell_process_creation_is_normalized():
+    _, event = parse_event_xml(
+        _xml(4688, 32, data={
+            "SubjectUserName": "alice",
+            "NewProcessName": r"C:\Windows\System32\notepad.exe",
+            "ParentProcessName": r"C:\Windows\explorer.exe",
+        }),
+        "Security",
+    )
+    assert event is not None
+    assert event.action == "process_start"
+    assert "notepad.exe" in event.raw
+
+
+def test_service_install_event_stores_metadata_only():
+    _, event = parse_event_xml(
+        _xml(7045, 33, data={
+            "ServiceName": "ExampleService",
+            "StartType": "auto start",
+            "ImagePath": r"C:\Program Files\Example\svc.exe --password VERY_SECRET_VALUE",
+            "AccountName": "LocalSystem",
+        }),
+        "System",
+    )
+    assert event is not None
+    assert event.source == "windows_system"
+    assert event.action == "service_installed"
+    assert "ExampleService" in event.raw
+    assert "VERY_SECRET_VALUE" not in event.raw
+    assert "ImagePath" not in event.raw
+
+
+def test_powershell_script_block_stores_metadata_not_script_text():
+    secret_script = "$token = 'VERY_SECRET_VALUE'; Invoke-Something"
+    _, event = parse_event_xml(
+        _xml(4104, 34, data={
+            "ScriptBlockId": "12345678-1234-1234-1234-123456789012",
+            "MessageNumber": "1",
+            "MessageTotal": "1",
+            "ScriptBlockText": secret_script,
+        }),
+        "Microsoft-Windows-PowerShell/Operational",
+    )
+    assert event is not None
+    assert event.source == "windows_powershell"
+    assert event.action == "powershell_script_block"
+    assert f"ScriptChars={len(secret_script)}" in event.raw
+    assert "VERY_SECRET_VALUE" not in event.raw
+    assert "Invoke-Something" not in event.raw
+
+
+def test_powershell_core_channel_uses_same_normalized_source():
+    _, event = parse_event_xml(
+        _xml(4104, 35, data={"ScriptBlockId": "block-1", "ScriptBlockText": "Write-Output ok"}),
+        "PowerShellCore/Operational",
+    )
+    assert event is not None
+    assert event.source == "windows_powershell"
+
+
+def test_powershell_query_batch_is_capped():
+    from subprocess import CompletedProcess
+
+    captured = {}
+    def fake_runner(command, **kwargs):
+        captured["command"] = command
+        return CompletedProcess(command, 0, stdout="", stderr="")
+
+    query_event_records(
+        "Microsoft-Windows-PowerShell/Operational",
+        after_record_id=0,
+        limit=100,
+        runner=fake_runner,
+    )
+    assert "/c:20" in captured["command"]

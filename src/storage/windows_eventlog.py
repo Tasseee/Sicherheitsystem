@@ -9,7 +9,11 @@ from uuid import uuid4
 from normalizer.schema import Event
 from storage import db
 
-ALLOWED_CHANNELS = {"Security", "System"}
+ALLOWED_CHANNELS = {
+    "Security", "System",
+    "Microsoft-Windows-PowerShell/Operational",
+    "PowerShellCore/Operational",
+}
 
 
 class WindowsCursorConflict(RuntimeError):

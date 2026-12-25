@@ -69,7 +69,7 @@ def test_v0_to_v1_migration_preserves_existing_event_and_timestamp_api(tmp_path,
     db.init_db()  # migration is idempotent
 
     with sqlite3.connect(path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
         event = connection.execute(
             "SELECT timestamp, timestamp_us FROM events WHERE host='host-a'"
         ).fetchone()

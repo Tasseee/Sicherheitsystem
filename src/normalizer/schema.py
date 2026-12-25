@@ -17,6 +17,10 @@ class EventAction(str, Enum):
     LOGIN_FAILED = "login_failed"
     SUDO_COMMAND = "sudo_command"
     USER_ADDED = "user_added"
+    PROCESS_START = "process_start"
+    POWERSHELL_PROCESS_START = "powershell_process_start"
+    POWERSHELL_SCRIPT_BLOCK = "powershell_script_block"
+    SERVICE_INSTALLED = "service_installed"
     UNKNOWN = "unknown"
 
 
