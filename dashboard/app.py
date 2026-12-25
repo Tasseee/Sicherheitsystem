@@ -721,8 +721,6 @@ def status_page(
     if latest_error:
         collector_detail += f" Letzter protokollierter Fehler: {latest_error.get('event_type')}."
 
-    with left if False else st.container():
-        pass
     left, right = st.columns(2)
     with left:
         _status_card("SQLite Storage", "Abfrage erfolgreich", "Events und Findings wurden aus der lokalen Datenbank gelesen.", "#4adea0")
