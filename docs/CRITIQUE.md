@@ -124,3 +124,10 @@ Das aktuelle Regelpaket deckt Authentifizierungs- und einige Konto-/sudo-Ereigni
 - Doppelte Event-IDs in einem evaluate-Batch werden nur einmal gezählt. Dies verhindert lokale Replay-Duplikate, ersetzt aber keinen persistenten Quellen-Cursor.
 - Fehlende Pflichtfelder, ungültige Actions oder nicht valide UUIDs in übergebenen Event-Dictionaries werden verworfen statt in einer Detection weiterverarbeitet.
 - Eine Regel, die nach demselben Feld gruppiert und Distinct-Werte verlangt, wird bereits beim Laden zurückgewiesen.
+
+
+### Detector-Suppression – Nachprüfung des GRK-B-Befunds
+
+Der pauschale Event-Index-Mechanismus bleibt bewusst bestehen, weil er für tatsächlich redundante Einzel-/Sammelmeldungen gebraucht wird. Er darf aber nicht zwischen unabhängigen Detection-Dimensionen eingesetzt werden. Die konto-weite Regel `repeated_failures_same_account` wird deshalb nicht mehr von IP-basiertem Bruteforce oder Distributed-Erkennung unterdrückt.
+
+Fehlende Gruppierungswerte werden nicht zu einer gemeinsamen Null-Gruppe. IP-/Benutzer-Korrelation kann dadurch entfallen; die Event-ID-Baseline soll die einzelnen gültigen Events weiterhin sichtbar halten. Content-Deduplizierung bei verschiedenen UUIDs bleibt absichtlich außerhalb des aktuellen Contracts: Zwei Logzeilen mit gleicher Nutzlast können zwei reale Vorkommnisse sein.

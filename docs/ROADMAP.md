@@ -74,3 +74,8 @@ Vor Umsetzung werden pro Betriebssystem Berechtigungen, Datenschutz, Speicherbed
 2. Phase 8 auf main abnehmen; Modellparameter, Mindest-Baseline, deterministische Tests und Grenzen dokumentieren.
 3. Danach Phase 9 planen: Ereigniszeit, Fenster, Cursor und Idempotenz sauber definieren.
 4. Parallel als separates Arbeitspaket den Collector-Dauerbetrieb konzipieren, ohne das Event-Schema unkoordiniert zu ändern.
+
+
+## Detector-Suppression – Follow-up
+
+Ein partieller Überlappungsfall zwischen IP-basiertem Bruteforce und konto-weiten Fehlversuchen wurde durch Entfernen der Suppressoren von `repeated_failures_same_account` behoben. Beide Detection-Dimensionen können nun parallel Findings erzeugen. Fehlende Gruppierungswerte verhindern weiterhin die jeweilige Korrelation, bleiben aber in der Event-ID-Baseline sichtbar. Neue Regressionstests decken diese Verträge ab.

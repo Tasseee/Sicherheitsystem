@@ -96,3 +96,16 @@ Der Collector setzt dieselbe zentrale MAX_LOG_LINE_LENGTH-Konstante wie der Norm
 **Konsequenzen:** Fehlerhafte oder doppelt übergebene Event-Objekte blähen Schwellwerte nicht auf. Eine einzelne Aktivität kann mehrere Findings erzeugen, wenn sie unabhängige Muster erfüllt. Die Deduplizierung gilt nur innerhalb eines evaluate-Aufrufs; erneutes Einlesen derselben Rohzeile mit einer neuen UUID benötigt weiterhin stabile Collector-Cursor/Quell-Offsets.
 
 **Alternativen:** Globale Unterdrückung aller Events nach einem High-Finding (verliert unabhängige Muster), nur die Distinct-Anzahl ohne Event-Contract-Prüfung zählen (lässt ungültige Events in der Schwelle) oder Deduplizierung ausschließlich im Storage vornehmen (zu spät, wenn evaluate vor dem Insert läuft).
+
+
+## ADR-009: Suppression nur für fachlich redundante Findings
+
+**Status:** Angenommen
+
+**Kontext:** Die Detection-Engine unterdrückt Event-Indizes einer früheren Regel in nachfolgenden Regeln. Bei `repeated_failures_same_account` konnte ein SSH-Bruteforce-Cluster einen Teil der Events abdecken; die verbleibenden Events reichten dann nicht mehr für das konto-weite Schwellwert-Finding. Dadurch ging eine eigenständige Erkennungsdimension verloren.
+
+**Entscheidung:** `repeated_failures_same_account` unterdrückt nicht länger Events aus `ssh_bruteforce` oder `distributed_ssh_failures`. Die Regel kann parallel zu den quellen-/verteilungsbezogenen Findings feuern. Suppression bleibt bei fachlich redundanten Einzel-/Sammel-Paaren erhalten: `single_failed_login` gegenüber qualifizierenden Sammelregeln, `user_account_created` gegenüber dem Benutzeranlagen-Burst und `root_login_external` gegenüber wiederholten externen Root-Logins derselben IP.
+
+**Konsequenzen:** Ein Incident kann mehrere Findings mit unterschiedlichen Blickwinkeln erzeugen. Das ist bewusst einer möglichen False-Negative-Unterdrückung vorzuziehen. Die spätere Alarm-Outbox kann Findings gruppiert darstellen, ohne die Detection-Evidenz zu verwerfen.
+
+**Alternativen:** Partielle Cluster-Überlappung per Index weiter unterdrücken (verliert unabhängige Signale), nur vollständige Gleichheit der Event-Mengen unterdrücken (erfordert neue Matching-Semantik) oder Suppression ganz entfernen (erzeugt mehr redundante Baseline-Meldungen).

@@ -105,3 +105,14 @@ Workflow: https://github.com/Tasseee/Sicherheitsystem/actions/runs/51784005696
 Die Phasen 0–7 sind als lokale Basis implementiert und automatisiert getestet. Die Detection-Engine wurde nachträglich gegen konkrete Zähl-, Gruppierungs- und Unterdrückungsfehler gehärtet. Phase 8 ist beauftragt, aber noch nicht integriert; Phase 9 ist geplant.
 
 Das Projekt ist **noch kein vollständiger PC-Monitor und noch kein produktionsreifes Dauer-SOC**. Vor einem unbeaufsichtigten Dauerbetrieb fehlen insbesondere Collector-Tailing/Rotation, Worker/Scheduler, persistente Idempotenz, Alert-Outbox, Datenaufbewahrung und ein festgelegtes SQLite-Writer-Modell. Vor Remote-Betrieb ist Dashboard-Authentifizierung zwingend.
+
+
+## Ergänzende Prüfung – partielle Suppression und fehlende Identitätsfelder
+
+Ein GRK-B-Edge-Case-Review hat auf eine partielle Überlappung zwischen Quell-IP-Bruteforce und konto-weiten Fehlversuchen hingewiesen. Der Befund war in Teilen bereits überholt: Password-Spray und Distributed-Regel unterdrücken einander seit der vorherigen Härtung nicht mehr. Die verbleibende Suppression von `repeated_failures_same_account` durch `ssh_bruteforce`/ `distributed_ssh_failures` war jedoch weiterhin fehleranfällig.
+
+**Korrektur:** Diese beiden Suppressoren wurden aus `repeated_failures_same_account` entfernt. Ein Test mit fünf Fehlversuchen von einer Quell-IP plus drei weiteren Fehlversuchen gegen dasselbe Konto von einer zweiten IP verlangt sowohl das SSH-Bruteforce- als auch das Konto-Finding.
+
+Fehlende oder leere `src_ip`-/`user`-Werte werden absichtlich nicht zu einer gemeinsamen Null-Gruppe zusammengefasst. Sie verhindern damit die entsprechende IP-/Benutzer-Korrelation, bleiben aber über die Event-ID-basierte Low-Baseline einzeln sichtbar. Das ist ein Datenqualitäts-/Korrelationslimit und kein stilles vollständiges Verwerfen des Events.
+
+Zusätzliche Regressionen decken fehlende bzw. leere Quell-IP und Benutzerkennung sowie die partielle Cluster-Überlappung ab. Der CI-Lauf für den neuen Commit ist maßgeblich für die Abnahme.

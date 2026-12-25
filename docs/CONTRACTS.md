@@ -154,3 +154,10 @@ Die Reihenfolge der YAML-Regeln ist fachlich relevant: `suppress_if_matched_by` 
 - Bei einer Regel mit distinct_by muss jedes gezählte Event einen nicht-leeren String für dieses Feld besitzen. Events ohne diesen Wert zählen weder zur Event-Schwelle noch zur Anzahl unterschiedlicher Werte.
 - group_by und distinct_by müssen verschieden sein. Dieselbe Gruppierungs- und Distinct-Dimension ist fachlich unmöglich, weil eine Gruppe dann nicht mehrere unterschiedliche Werte enthalten kann.
 - suppress_if_matched_by ist für echte Detail-/Baseline-Duplikate vorgesehen. Unabhängige Erkennungsdimensionen (z. B. Password-Spray nach Quell-IP und verteilte Fehlversuche nach Konto) dürfen einander nicht pauschal unterdrücken.
+
+
+### Suppression fachlich begrenzen
+
+`suppress_if_matched_by` wirkt auf Event-ID/Index-Ebene: Alle Events, die in einem Finding einer früheren Regel abgedeckt wurden, werden der nachfolgenden Regel nicht mehr angeboten. Das ist nur für fachlich redundante Meldungen vorgesehen (z. B. Einzel-Baseline bei einem Sammel-Finding). Regeln mit eigenständigen Gruppierungsdimensionen – etwa Quell-IP-Bruteforce und Konto-weite Fehlversuche – dürfen sich nicht pauschal unterdrücken, weil ein Teilcluster sonst einen anderen qualifizierenden Vorfall verhindern kann.
+
+Fehlende oder leere Gruppierungswerte bilden keine gemeinsame Null-Gruppe. Solche Events werden für die jeweilige gruppierte Regel ausgelassen; unabhängige Event-ID-basierte Baseline-Regeln können sie weiterhin einzeln sichtbar machen.

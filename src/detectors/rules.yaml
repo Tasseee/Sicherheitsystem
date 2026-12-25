@@ -39,9 +39,6 @@ rules:
     group_by: user
     threshold: 8
     window_seconds: 300
-    suppress_if_matched_by:
-      - ssh_bruteforce
-      - distributed_ssh_failures
 
   - id: multiple_user_accounts_created
     description: "Mehrere neue Benutzerkonten auf demselben Host in kurzer Zeit"

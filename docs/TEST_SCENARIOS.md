@@ -100,3 +100,14 @@ Die ursprünglichen 15 Szenarien bleiben unverändert. Zusätzlich sichern diese
 | Event liegt genau auf der Fenstergrenze | Der Treffer wird eingeschlossen | test_window_boundary_is_inclusive |
 | group_by entspricht distinct_by | YAML-Regel wird beim Laden abgewiesen | test_group_by_and_distinct_by_cannot_be_the_same_field |
 | Event-Dictionary verletzt den Contract | Ungültiger Eintrag wird übersprungen, gültige Events werden weiter ausgewertet | test_malformed_event_dict_is_skipped_without_aborting_valid_detection |
+
+
+## GRK-B-Follow-up – partielle Suppression und fehlende Gruppierungswerte
+
+| Fall | Erwartetes Ergebnis | Regressionstest |
+|---|---|---|
+| 5 Fehlversuche von IP A und 3 weitere gegen dasselbe Konto von IP B innerhalb 300 s | ssh_bruteforce und repeated_failures_same_account feuern beide; Baseline bleibt unterdrückt | test_bruteforce_does_not_suppress_account_wide_failure_cluster |
+| src_ip ist null oder leer | Kein IP-Bruteforce; einzelne Events bleiben als Baseline sichtbar | test_missing_source_ip_skips_source_group_but_keeps_baseline |
+| user ist null oder leer | Keine Benutzer-/Distributed-Korrelation; einzelne Events bleiben als Baseline sichtbar | test_missing_username_skips_account_group_but_keeps_baseline |
+
+Gleiche Nutzlast mit unterschiedlichen UUIDs wird weiterhin als unterschiedliche Events gezählt. Der Event-Contract definiert Event-ID als Deduplizierungsschlüssel; eine Content-Hash- oder Rohlog-Deduplizierung ist nicht implementiert.

@@ -415,3 +415,53 @@ def test_malformed_event_dict_is_skipped_without_aborting_valid_detection(caplog
     assert len(brute) == 1
     assert brute[0].event_count == 5
     assert "ungültigem Contract" in caplog.text
+
+
+def test_bruteforce_does_not_suppress_account_wide_failure_cluster():
+    events = [
+        make_event(i * 10, user="alice", src_ip="203.0.113.60")
+        for i in range(5)
+    ]
+    events.extend(
+        make_event(70 + i * 10, user="alice", src_ip="203.0.113.61")
+        for i in range(3)
+    )
+
+    findings = evaluate(events, _rules())
+    brute = [finding for finding in findings if finding.rule_id == "ssh_bruteforce"]
+    account = [finding for finding in findings if finding.rule_id == "repeated_failures_same_account"]
+    baseline = [finding for finding in findings if finding.rule_id == "single_failed_login"]
+
+    assert len(brute) == 1
+    assert brute[0].event_count == 5
+    assert len(account) == 1
+    assert account[0].event_count == 8
+    assert baseline == []
+
+
+@pytest.mark.parametrize("missing_source", [None, ""])
+def test_missing_source_ip_skips_source_group_but_keeps_baseline(missing_source):
+    events = [
+        make_event(i, user="alice", src_ip=missing_source)
+        for i in range(6)
+    ]
+
+    findings = evaluate(events, _rules())
+    assert not any(f.rule_id == "ssh_bruteforce" for f in findings)
+    baseline = [f for f in findings if f.rule_id == "single_failed_login"]
+    assert len(baseline) == 6
+    assert all(f.event_count == 1 for f in baseline)
+
+
+@pytest.mark.parametrize("missing_user", [None, ""])
+def test_missing_username_skips_account_group_but_keeps_baseline(missing_user):
+    events = [
+        make_event(i, user=missing_user, src_ip=f"203.0.113.{70 + i}")
+        for i in range(6)
+    ]
+
+    findings = evaluate(events, _rules())
+    assert not any(f.rule_id == "distributed_ssh_failures" for f in findings)
+    assert not any(f.rule_id == "repeated_failures_same_account" for f in findings)
+    baseline = [f for f in findings if f.rule_id == "single_failed_login"]
+    assert len(baseline) == 6
