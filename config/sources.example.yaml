@@ -1,0 +1,16 @@
+# Copy to config/sources.yaml and adapt the path for your Linux distribution.
+poll_interval_seconds: 10
+horizon_seconds: 3600
+max_events: 100000
+
+# Notifications are opt-in. Set true only after configuring the Telegram
+# environment variables TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
+telegram_alerts: false
+
+sources:
+  - source_id: local-auth
+    path: /var/log/auth.log
+    enabled: true
+    # The default rotation candidates are auth.log.1 through auth.log.10.
+    # Set explicit paths here only when your logrotate naming scheme differs.
+    rotation_candidates: []
