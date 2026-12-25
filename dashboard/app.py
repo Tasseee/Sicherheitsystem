@@ -1,5 +1,4 @@
-"""Streamlit-Dashboard für Mini-SOC (read-only)."""
-
+"""Friendly, visual and read-only Streamlit command center for Mini-SOC."""
 from __future__ import annotations
 
 import hashlib
@@ -24,96 +23,179 @@ from storage.db import get_recent_events, get_recent_findings, init_db  # noqa: 
 MAX_EVENTS = 500
 MAX_FINDINGS = 200
 
-st.set_page_config(page_title="Mini-SOC", page_icon="🛡️", layout="wide")
+st.set_page_config(
+    page_title="Mini-SOC · Security Command Center",
+    page_icon="🛡️",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
-# Dezente CSS-Animationen ohne JavaScript; reduzierte Bewegung wird respektiert.
 st.markdown(
     """<style>
-    @keyframes rise {
-        from { opacity: 0; transform: translateY(10px); }
-        to { opacity: 1; transform: translateY(0); }
+    :root {
+        --soc-bg: #08111f;
+        --soc-line: rgba(137, 164, 196, .16);
+        --soc-muted: #9aacc2;
+        --soc-text: #e9f1fb;
+        --soc-blue: #56c5f5;
+        --soc-green: #4adea0;
+        --soc-amber: #fbbf5a;
+        --soc-orange: #fb9664;
+        --soc-red: #ff6b7a;
+        --soc-violet: #b6a2ff;
     }
-    @keyframes sweep {
-        to { background-position: -200% 0; }
+    [data-testid="stAppViewContainer"] {
+        background:
+          radial-gradient(ellipse at 12% -8%, rgba(32, 113, 174, .18), transparent 34rem),
+          radial-gradient(ellipse at 88% 0%, rgba(111, 77, 185, .12), transparent 30rem),
+          var(--soc-bg);
+        color: var(--soc-text);
     }
-    .scan-line {
-        height: 2px;
-        margin: .4rem 0 1.2rem 0;
-        border-radius: 2px;
-        background: linear-gradient(90deg, #263449, #38bdf8, #263449);
-        background-size: 200% 100%;
-        animation: sweep 8s linear infinite;
+    [data-testid="stHeader"] { background: transparent; }
+    [data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #0d192a 0%, #091321 100%);
+        border-right: 1px solid var(--soc-line);
+    }
+    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {
+        color: var(--soc-muted);
+    }
+    .block-container { max-width: 1480px; padding-top: 1.7rem; padding-bottom: 3rem; }
+    h1, h2, h3 { letter-spacing: -.025em; }
+    h2 { margin-top: .35rem; }
+    .soc-brand {
+        display: flex; align-items: center; gap: 12px;
+        padding: 14px 12px 17px 12px; margin-bottom: 8px;
+        border: 1px solid var(--soc-line); border-radius: 15px;
+        background: linear-gradient(130deg, rgba(53, 146, 202, .15), rgba(121, 94, 188, .10));
+    }
+    .soc-brand-icon {
+        width: 43px; height: 43px; display: grid; place-items: center;
+        border-radius: 13px; font-size: 1.35rem;
+        background: linear-gradient(145deg, rgba(86,197,245,.25), rgba(125,103,225,.2));
+        box-shadow: inset 0 0 0 1px rgba(145,205,255,.16);
+    }
+    .soc-brand-title { color: #f4f8ff; font-weight: 800; font-size: 1.02rem; }
+    .soc-brand-sub { color: #9aacc2; font-size: .73rem; margin-top: 2px; }
+    .hero {
+        position: relative; overflow: hidden;
+        padding: 22px 24px 21px 24px; margin: 0 0 14px 0;
+        border: 1px solid rgba(126, 171, 215, .2);
+        border-radius: 19px;
+        background:
+          radial-gradient(circle at 88% 18%, rgba(85, 151, 221, .19), transparent 15rem),
+          linear-gradient(120deg, rgba(20, 42, 67, .97), rgba(17, 27, 47, .96));
+        box-shadow: 0 15px 40px rgba(0,0,0,.15);
+    }
+    .hero::after {
+        content: ""; position: absolute; width: 230px; height: 230px;
+        border: 1px solid rgba(120, 190, 245, .13); border-radius: 50%;
+        right: -72px; top: -112px; pointer-events: none;
+        box-shadow: 0 0 0 22px rgba(120,190,245,.025), 0 0 0 48px rgba(120,190,245,.02);
+    }
+    .hero-top {
+        color: #8eb6d9; font-size: .72rem; font-weight: 800;
+        letter-spacing: .15em; text-transform: uppercase; margin-bottom: 7px;
+    }
+    .hero h1 {
+        color: #f5f9ff; font-size: clamp(1.65rem, 3vw, 2.35rem);
+        margin: 0 0 5px 0; line-height: 1.12; font-weight: 850;
+    }
+    .hero p { color: #b6c8dc; max-width: 760px; margin: 0; font-size: .96rem; }
+    .hero-meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+    .soc-pill {
+        display: inline-flex; align-items: center; gap: 6px;
+        border-radius: 999px; padding: 5px 10px;
+        color: #cfe7f8; background: rgba(76, 151, 203, .13);
+        border: 1px solid rgba(106, 177, 224, .2);
+        font-size: .73rem; font-weight: 700;
+    }
+    .soc-pill.warning {
+        color: #ffe0aa; background: rgba(202, 135, 49, .13);
+        border-color: rgba(240, 176, 88, .22);
+    }
+    .section-kicker {
+        color: #7fa8cb; font-size: .71rem; font-weight: 800;
+        text-transform: uppercase; letter-spacing: .13em; margin: 4px 0 5px 0;
     }
     .metric-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
-        gap: 12px;
-        margin: 0 0 1.1rem 0;
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+        gap: 11px; margin: 0 0 16px 0;
     }
     .metric-card {
-        min-width: 0;
-        padding: 14px 15px;
-        background: #121c2e;
-        border: 1px solid #263449;
-        border-top: 3px solid var(--accent);
-        border-radius: 9px;
-        animation: rise .42s ease both;
-        transition: border-color .18s ease, transform .18s ease;
+        min-width: 0; position: relative; overflow: hidden;
+        padding: 14px 15px 13px 15px;
+        background: linear-gradient(145deg, rgba(21, 37, 58, .98), rgba(15, 28, 45, .96));
+        border: 1px solid var(--soc-line); border-radius: 13px;
+        border-top: 2px solid var(--accent);
+        box-shadow: 0 8px 22px rgba(0,0,0,.12);
+        transition: transform .18s ease, border-color .18s ease;
     }
-    .metric-card:hover {
-        transform: translateY(-2px);
-        border-color: var(--accent);
-    }
+    .metric-card:hover { transform: translateY(-2px); border-color: var(--accent); }
     .metric-card strong {
-        display: block;
-        overflow-wrap: anywhere;
-        font-size: 1.8rem;
-        line-height: 1.25;
-        color: #f1f5fb;
+        display: block; color: #f3f8ff; font-size: 1.8rem;
+        line-height: 1.18; font-weight: 850; overflow-wrap: anywhere;
     }
-    .metric-card span {
-        display: block;
-        margin-top: 4px;
-        color: #a7b4c5;
-        font-size: .88rem;
+    .metric-card span { display: block; margin-top: 5px; color: #a9bbd0; font-size: .82rem; }
+    .panel {
+        background: linear-gradient(145deg, rgba(19, 34, 54, .9), rgba(13, 25, 42, .9));
+        border: 1px solid var(--soc-line); border-radius: 14px;
+        padding: 15px 17px; margin-bottom: 10px;
     }
-    .metric-card:nth-child(2) { animation-delay: .05s; }
-    .metric-card:nth-child(3) { animation-delay: .10s; }
-    .metric-card:nth-child(4) { animation-delay: .15s; }
-    .metric-card:nth-child(n+5) { animation-delay: .20s; }
     .finding-card {
-        margin: 0 0 9px 0;
-        padding: 12px 14px;
-        background: #121c2e;
-        border: 1px solid #263449;
-        border-left: 4px solid var(--accent);
-        border-radius: 7px;
-        animation: rise .35s ease both;
+        border: 1px solid var(--soc-line); border-left: 4px solid var(--accent);
+        background: linear-gradient(120deg, rgba(21, 38, 59, .94), rgba(13, 26, 43, .96));
+        border-radius: 12px; padding: 13px 15px; margin-bottom: 9px;
     }
-    .finding-card .meta {
-        display: block;
-        margin-top: 4px;
-        color: #a7b4c5;
-        font-size: .84rem;
-        overflow-wrap: anywhere;
+    .finding-title { color: #eef5ff; font-weight: 800; font-size: .98rem; }
+    .finding-meta { color: #98adc4; font-size: .77rem; margin-top: 4px; }
+    .muted-note {
+        color: #9aacc2; background: rgba(63, 111, 153, .10);
+        border: 1px solid rgba(104, 155, 197, .16);
+        border-radius: 10px; padding: 10px 12px; font-size: .82rem;
     }
+    .status-dot {
+        display: inline-block; width: 8px; height: 8px;
+        border-radius: 50%; background: var(--dot); margin-right: 7px;
+        box-shadow: 0 0 10px var(--dot);
+    }
+    .status-card {
+        min-height: 100px; padding: 13px 14px; border-radius: 12px;
+        background: rgba(17, 32, 51, .86); border: 1px solid var(--soc-line);
+        margin-bottom: 8px;
+    }
+    .status-card strong { display: block; color: #edf5ff; margin-bottom: 5px; }
+    .status-card span { color: #9aacc2; font-size: .79rem; }
+    .empty-state {
+        padding: 25px 20px; text-align: center;
+        border: 1px dashed rgba(125, 163, 199, .3);
+        border-radius: 14px; background: rgba(18, 33, 52, .45);
+    }
+    .empty-state .emoji { font-size: 2rem; margin-bottom: 5px; }
+    .empty-state strong { display: block; color: #eaf3ff; font-size: 1rem; }
+    .empty-state span { display: block; color: #96abc1; font-size: .82rem; margin-top: 4px; }
+    div[data-testid="stMetric"] {
+        background: rgba(18, 34, 53, .78); padding: 12px 14px;
+        border: 1px solid var(--soc-line); border-radius: 12px;
+    }
+    div[data-testid="stMetricLabel"] { color: #a6bad0; }
+    div[data-testid="stMetricValue"] { color: #f1f6ff; }
+    div[data-testid="stExpander"] {
+        border: 1px solid var(--soc-line); border-radius: 11px;
+        background: rgba(17, 31, 49, .42);
+    }
+    [data-testid="stSidebar"] hr { border-color: var(--soc-line); }
     @media (prefers-reduced-motion: reduce) {
-        *, *::before, *::after {
-            animation-duration: .01ms !important;
-            animation-iteration-count: 1 !important;
-            scroll-behavior: auto !important;
-            transition-duration: .01ms !important;
-        }
+        *, *::before, *::after { animation: none !important; transition: none !important; }
     }
     </style>""",
     unsafe_allow_html=True,
 )
 
 SEVERITY = {
-    "critical": ("⛔ Critical", "#DC2626"),
-    "high": ("▲ High", "#F97316"),
-    "medium": ("◆ Medium", "#F59E0B"),
-    "low": ("● Low", "#38BDF8"),
+    "critical": ("⛔ Critical", "#ff6b7a"),
+    "high": ("▲ High", "#fb9664"),
+    "medium": ("◆ Medium", "#fbbf5a"),
+    "low": ("● Low", "#56c5f5"),
 }
 ACTIONS = {
     "login_success": "✅ Login erfolgreich",
@@ -123,10 +205,10 @@ ACTIONS = {
     "unknown": "❔ Unbekanntes Event",
 }
 WHY = {
-    "login_failed": "Gehäufte Fehlversuche können auf Passwortraten hindeuten.",
+    "login_failed": "Gehäufte Fehlversuche können auf Passwortraten oder das Ausprobieren von Zugangsdaten hindeuten.",
     "login_success": "Ein erfolgreicher externer Root-Login kann direkten privilegierten Zugriff bedeuten.",
-    "sudo_command": "Eine ungewöhnlich hohe Frequenz von Aktionen mit erhöhten Rechten kann auffällig sein.",
-    "user_added": "Unerwartete neue Konten können einen zusätzlichen Zugang schaffen.",
+    "sudo_command": "Viele Aktionen mit erhöhten Rechten in kurzer Zeit können auffällig sein – besonders außerhalb normaler Wartung.",
+    "user_added": "Unerwartete neue Konten können zusätzliche Zugänge schaffen.",
 }
 TITLES = {
     "ssh_bruteforce": "SSH-Passwortraten",
@@ -140,15 +222,21 @@ TITLES = {
     "root_login_external": "Externer Root-Login",
     "single_failed_login": "Einzelner Fehlversuch",
 }
+PAGES = {
+    "Übersicht": ("⌂", "Lagebild", "Die wichtigsten Zahlen und die letzten Aktivitäten auf einen Blick."),
+    "Findings / Alarme": ("⚑", "Alarmzentrale", "Was hat eine Regel erkannt – und warum könnte es wichtig sein?"),
+    "Events / Log-Explorer": ("⌕", "Event-Explorer", "Einzelne Ereignisse filtern und ihre Details nachvollziehen."),
+    "Detection-Regeln": ("◇", "Regelwerk", "Welche Muster das Mini-SOC aktuell sucht."),
+    "Systemstatus": ("◉", "Systemstatus", "Was vorhanden ist, was abgefragt wurde und was noch fehlt."),
+    "Einstellungen / Informationen": ("⚙", "Info & Datenschutz", "Konfiguration, Datenhaltung und Betriebsgrenzen."),
+}
 
 
 def rule_title(rule_id: str) -> str:
-    """Liefert eine lesbare Regelbezeichnung."""
     return TITLES.get(rule_id, rule_id.replace("_", " ").capitalize())
 
 
 def metric_cards(items: list[tuple[str, object, str]]) -> None:
-    """Rendert kompakte Kennzahlen; dynamische HTML-Texte werden escaped."""
     html = "".join(
         '<div class="metric-card" style="--accent:{}">'
         "<strong>{}</strong><span>{}</span></div>".format(
@@ -159,39 +247,40 @@ def metric_cards(items: list[tuple[str, object, str]]) -> None:
     st.markdown(f'<div class="metric-grid">{html}</div>', unsafe_allow_html=True)
 
 
+def empty_state(title: str, message: str, emoji: str = "✨") -> None:
+    st.markdown(
+        '<div class="empty-state"><div class="emoji">{}</div><strong>{}</strong>'
+        "<span>{}</span></div>".format(escape(emoji), escape(title), escape(message)),
+        unsafe_allow_html=True,
+    )
+
+
 def filter_text(rows: list[dict], query: str, include_raw: bool = False) -> list[dict]:
-    """Filtert Textfelder; Rohlogs werden nur auf ausdrückliche Auswahl einbezogen."""
     term = query.strip().casefold()
     if not term:
         return rows
-
-    filtered = []
+    result = []
     for row in rows:
         values = (
-            value
-            for field, value in row.items()
+            value for field, value in row.items()
             if include_raw or field != "raw"
         )
         searchable = " ".join(str(value) for value in values if value is not None)
         if term in searchable.casefold():
-            filtered.append(row)
-    return filtered
+            result.append(row)
+    return result
 
 
 def multiselect_filter(column, label: str, rows: list[dict], field: str) -> list[dict]:
-    """Wendet einen Mehrfachfilter auf ein Feld an."""
     options = sorted(
         {str(row[field]) for row in rows if row.get(field) is not None},
         key=str.casefold,
     )
-    selected = column.multiselect(
-        label, options, placeholder="Alle", key=f"filter_{field}"
-    )
+    selected = column.multiselect(label, options, placeholder="Alle", key=f"filter_{field}")
     return [row for row in rows if str(row.get(field)) in selected] if selected else rows
 
 
 def selectable_table(view: list[dict], key: str) -> int | None:
-    """Zeigt eine Tabelle und liefert den Index der ausgewählten Zeile."""
     fingerprint = hashlib.sha256(repr(view).encode("utf-8")).hexdigest()[:12]
     state = st.dataframe(
         pd.DataFrame(view),
@@ -206,7 +295,6 @@ def selectable_table(view: list[dict], key: str) -> int | None:
 
 
 def _utc_hour(timestamp: str) -> datetime | None:
-    """Parst ISO-Zeitstempel sicher und normalisiert sie auf eine UTC-Stunde."""
     try:
         parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
     except (AttributeError, TypeError, ValueError):
@@ -217,161 +305,186 @@ def _utc_hour(timestamp: str) -> datetime | None:
 
 
 def overview_page(events: list[dict], findings: list[dict]) -> None:
-    action_counts = Counter(event.get("action") for event in events)
-    metric_cards(
-        [
-            ("Geladene Events", len(events), "#38BDF8"),
-            ("Geladene Findings", len(findings), "#38BDF8"),
-            ("Fehlgeschlagene Logins", action_counts["login_failed"], "#F59E0B"),
-            ("Erfolgreiche Logins", action_counts["login_success"], "#38BDF8"),
-            ("Benutzeranlagen", action_counts["user_added"], "#F97316"),
-            ("sudo-Aktivitäten", action_counts["sudo_command"], "#A78BFA"),
+    actions = Counter(event.get("action") for event in events)
+    severities = Counter(finding.get("severity") for finding in findings)
+    metric_cards([
+        ("Geladene Events", len(events), "#56c5f5"),
+        ("Findings", len(findings), "#b6a2ff"),
+        ("Login-Fehler", actions["login_failed"], "#fbbf5a"),
+        ("Erfolgreiche Logins", actions["login_success"], "#4adea0"),
+        ("Benutzeranlagen", actions["user_added"], "#fb9664"),
+        ("sudo-Aktivitäten", actions["sudo_command"], "#b6a2ff"),
+    ])
+    st.markdown(
+        '<div class="muted-note">🧭 <b>Momentaufnahme:</b> Das Dashboard zeigt die zuletzt '
+        'gespeicherten Daten (maximal 500 Events und 200 Findings). Es läuft noch kein '
+        'automatischer Live-Stream im Hintergrund.</div>',
+        unsafe_allow_html=True,
+    )
+    st.write("")
+    st.markdown('<div class="section-kicker">Lagebild</div>', unsafe_allow_html=True)
+    st.subheader("Wie sieht es gerade aus?")
+    left, right = st.columns([1.25, 1])
+    with left:
+        if not findings:
+            empty_state(
+                "Keine Findings in den geladenen Daten",
+                "Das ist ein ruhiges Ergebnis – aber kein Beweis, dass alles sicher ist.",
+                "🟢",
+            )
+        elif severities["critical"] + severities["high"]:
+            st.error(
+                f"{severities['critical'] + severities['high']} Findings mit hoher oder "
+                "kritischer Severity gefunden. Öffne die Alarmzentrale und prüfe die Details."
+            )
+        else:
+            st.warning(
+                f"{len(findings)} Findings gefunden. Prüfe, ob die Aktivitäten zu normaler "
+                "Nutzung oder Wartung gehören."
+            )
+        st.markdown("**Verteilung der Findings**")
+        sev_rows = [
+            {"Severity": SEVERITY[key][0], "Findings": severities[key]}
+            for key in ("critical", "high", "medium", "low")
         ]
-    )
-    st.caption(
-        f"Momentaufnahme der zuletzt geladenen Daten: maximal {MAX_EVENTS} Events "
-        f"und {MAX_FINDINGS} Findings. Kein Live-Streaming."
-    )
-
-    st.subheader("Findings nach Severity")
-    severity_counts = Counter(finding.get("severity") for finding in findings)
-    metric_cards(
-        [
-            (label, severity_counts[key], color)
-            for key, (label, color) in SEVERITY.items()
+        st.bar_chart(pd.DataFrame(sev_rows).set_index("Severity"), height=190)
+    with right:
+        st.markdown("**Was ist passiert?**")
+        action_rows = [
+            {"Aktivität": ACTIONS.get(key, key), "Anzahl": actions[key]}
+            for key in ("login_failed", "login_success", "sudo_command", "user_added", "unknown")
+            if actions[key]
         ]
-    )
+        if action_rows:
+            st.bar_chart(pd.DataFrame(action_rows).set_index("Aktivität"), height=190)
+        else:
+            empty_state("Noch keine Events", "Sobald Events gespeichert sind, erscheinen sie hier.", "📡")
+        st.markdown(
+            '<div class="muted-note">Severity ist eine Priorisierung des Regelwerks. '
+            'Sie ist keine Wahrscheinlichkeit und kein Beweis für einen Angriff.</div>',
+            unsafe_allow_html=True,
+        )
 
-    st.subheader("Zeitlicher Verlauf (UTC, je Stunde)")
-    hourly_counts: Counter = Counter()
+    st.write("")
+    st.markdown('<div class="section-kicker">Aktivität</div>', unsafe_allow_html=True)
+    st.subheader("Verlauf nach Stunde (UTC)")
+    hourly: Counter = Counter()
     for event in events:
         hour = _utc_hour(event.get("timestamp"))
         if hour is not None:
-            hourly_counts[(hour, "Events")] += 1
+            hourly[(hour, "Events")] += 1
     for finding in findings:
         hour = _utc_hour(finding.get("detected_at"))
         if hour is not None:
-            hourly_counts[(hour, "Findings")] += 1
-
-    if len({hour for hour, _kind in hourly_counts}) < 2:
-        st.info("Für einen zeitlichen Verlauf werden Daten aus mindestens zwei Stunden benötigt.")
+            hourly[(hour, "Findings")] += 1
+    if len({hour for hour, _kind in hourly}) < 2:
+        st.info("Für einen Verlauf werden Daten aus mindestens zwei unterschiedlichen UTC-Stunden benötigt.")
     else:
-        frame = pd.Series(hourly_counts).unstack(fill_value=0).sort_index()
-        st.line_chart(frame)
+        chart = pd.Series(hourly).unstack(fill_value=0).sort_index()
+        st.area_chart(chart, height=220)
 
-    left, right = st.columns([3, 2])
-    with left:
-        st.subheader("Wichtigste Findings")
-        if not findings:
-            st.info("In den geladenen Daten gibt es keine Findings.")
-        else:
-            severity_rank = list(SEVERITY)
-            priority_findings = sorted(
-                findings,
-                key=lambda finding: severity_rank.index(finding["severity"])
-                if finding.get("severity") in severity_rank
-                else len(severity_rank),
-            )
-            for finding in priority_findings[:5]:
-                label, color = SEVERITY.get(
-                    finding.get("severity"), (str(finding.get("severity")), "#9AA7B7")
-                )
-                st.markdown(
-                    '<div class="finding-card" style="--accent:{}">'
-                    "<strong>{}: {}</strong>"
-                    '<span class="meta">{}<br />{} · {} UTC · {} zugeordnete Events</span>'
-                    "</div>".format(
-                        color,
-                        escape(label),
-                        escape(rule_title(str(finding.get("rule_id", "unbekannt")))),
-                        escape(str(finding.get("description", ""))),
-                        escape(str(finding.get("rule_id", ""))),
-                        escape(str(finding.get("detected_at", ""))[:19]),
-                        int(finding.get("event_count", 0)),
-                    ),
-                    unsafe_allow_html=True,
-                )
-    with right:
-        st.subheader("Neueste Aktivitäten")
-        if not events:
-            st.info("Noch keine Events gespeichert.")
-        else:
-            st.dataframe(
-                [
-                    {
-                        "Zeit (UTC)": str(event.get("timestamp", ""))[:19],
-                        "Aktivität": ACTIONS.get(
-                            event.get("action"), str(event.get("action", "Unbekannt"))
-                        ),
-                        "Host": event.get("host"),
-                    }
-                    for event in events[:10]
-                ],
-                hide_index=True,
-                width="stretch",
-            )
+    st.write("")
+    st.markdown('<div class="section-kicker">Zuletzt gesehen</div>', unsafe_allow_html=True)
+    st.subheader("Neueste Events")
+    if not events:
+        empty_state("Noch keine Aktivität", "Der Event-Explorer bleibt leer, bis die Datenbank Events enthält.", "📭")
+    else:
+        st.dataframe(
+            [
+                {
+                    "Zeit (UTC)": str(event.get("timestamp", ""))[:19],
+                    "Aktivität": ACTIONS.get(event.get("action"), str(event.get("action", "Unbekannt"))),
+                    "Host": event.get("host"),
+                    "Benutzer": event.get("user"),
+                    "Quell-IP": event.get("src_ip"),
+                }
+                for event in events[:8]
+            ],
+            hide_index=True,
+            width="stretch",
+        )
 
 
 def findings_page(findings: list[dict], rules_by_id: dict[str, dict]) -> None:
-    severity_col, rule_col, search_col, date_col = st.columns([1, 1, 1.4, 1.2])
+    st.markdown(
+        '<div class="muted-note">💡 Ein <b>Finding</b> bedeutet: Eine Detection-Regel hat '
+        'ein auffälliges Muster erkannt. Es ist ein Hinweis zur Prüfung – keine automatische '
+        'Bestätigung eines Angriffs.</div>',
+        unsafe_allow_html=True,
+    )
+    severity_col, rule_col, search_col, date_col = st.columns([1, 1.15, 1.45, 1.1])
     rows = multiselect_filter(severity_col, "Severity", findings, "severity")
-    rows = multiselect_filter(rule_col, "Regel-ID", rows, "rule_id")
-    rows = filter_text(rows, search_col.text_input("Freitextsuche", key="finding_search"))
+    rows = multiselect_filter(rule_col, "Regel", rows, "rule_id")
+    rows = filter_text(
+        rows,
+        search_col.text_input("Suche", key="finding_search", placeholder="Wort oder Beschreibung …"),
+    )
     date_range = date_col.date_input("Zeitraum (UTC)", value=[], key="finding_dates")
     if len(date_range) == 2:
-        start_date, end_date = (str(date) for date in date_range)
+        start_date, end_date = (str(value) for value in date_range)
         rows = [
             row for row in rows
             if start_date <= str(row.get("detected_at", ""))[:10] <= end_date
         ]
 
-    st.caption(f"{len(rows)} von {len(findings)} geladenen Findings.")
+    st.caption(f"{len(rows)} von {len(findings)} geladenen Findings")
     if not rows:
-        st.info("Keine Findings für diese Auswahl.")
+        empty_state("Nichts gefunden", "Passe die Filter an oder prüfe später erneut.", "🔎")
         return
 
-    selected = selectable_table(
-        [
-            {
-                "Severity": SEVERITY.get(
-                    row.get("severity"), (str(row.get("severity")), "#9AA7B7")
-                )[0],
-                "Regel": row.get("rule_id"),
-                "Beschreibung": row.get("description"),
-                "Erkannt (UTC)": row.get("detected_at"),
-                "Events": row.get("event_count"),
-            }
-            for row in rows
-        ],
-        "findings",
+    severity_rank = {key: index for index, key in enumerate(("critical", "high", "medium", "low"))}
+    rows = sorted(
+        rows,
+        key=lambda item: (
+            severity_rank.get(item.get("severity"), 9),
+            str(item.get("detected_at", "")),
+        ),
     )
-    if selected is not None:
-        finding = rows[selected]
-        with st.container(border=True):
-            st.subheader(rule_title(str(finding.get("rule_id", "unbekannt"))))
-            st.text(finding.get("description", "Keine Beschreibung verfügbar."))
-            st.json(finding)
-            rule = rules_by_id.get(finding.get("rule_id"))
+    for index, finding in enumerate(rows):
+        severity = str(finding.get("severity", "unknown"))
+        label, color = SEVERITY.get(severity, (severity, "#a9bbd0"))
+        rule_id = str(finding.get("rule_id", "unbekannt"))
+        st.markdown(
+            '<div class="finding-card" style="--accent:{}">'
+            '<div class="finding-title">{} · {}</div>'
+            '<div class="finding-meta">{} UTC &nbsp;·&nbsp; {} Events &nbsp;·&nbsp; {}</div>'
+            '</div>'.format(
+                color,
+                escape(label),
+                escape(rule_title(rule_id)),
+                escape(str(finding.get("detected_at", ""))[:19]),
+                int(finding.get("event_count", 0)),
+                escape(rule_id),
+            ),
+            unsafe_allow_html=True,
+        )
+        with st.expander("Details und Einordnung", expanded=(index == 0 and severity in {"critical", "high"})):
+            st.write(finding.get("description", "Keine Beschreibung verfügbar."))
+            rule = rules_by_id.get(rule_id)
             if rule:
-                st.caption("Zugehörige Detection-Regel")
-                st.text(rule.get("description", "Keine Regelbeschreibung verfügbar."))
+                st.markdown("**Dazugehörige Detection-Regel**")
+                st.write(rule.get("description", "Keine Regelbeschreibung verfügbar."))
+                st.caption(
+                    f"Schwelle: {rule.get('threshold', 1)} Events · "
+                    f"Zeitfenster: {rule.get('window_seconds', 60)} Sekunden"
+                )
+            st.json(finding)
 
 
 def events_page(events: list[dict]) -> None:
-    columns = st.columns(3)
-    rows = events
-    for index, (label, field) in enumerate(
-        [
-            ("Action", "action"),
-            ("Benutzer", "user"),
-            ("Host", "host"),
-            ("Quell-IP", "src_ip"),
-            ("Quelle", "source"),
-        ]
-    ):
-        rows = multiselect_filter(columns[index % 3], label, rows, field)
-
-    query = columns[2].text_input("Freitextsuche", key="event_search")
+    st.markdown(
+        '<div class="muted-note">🔍 Suche und Filter durchsuchen die geladenen Events. '
+        'Rohlogs bleiben standardmäßig ausgeblendet, da sie sensible Inhalte enthalten können.</div>',
+        unsafe_allow_html=True,
+    )
+    top = st.columns(3)
+    rows = multiselect_filter(top[0], "Aktivität", events, "action")
+    rows = multiselect_filter(top[1], "Host", rows, "host")
+    rows = multiselect_filter(top[2], "Benutzer", rows, "user")
+    bottom = st.columns(3)
+    rows = multiselect_filter(bottom[0], "Quell-IP", rows, "src_ip")
+    rows = multiselect_filter(bottom[1], "Quelle", rows, "source")
+    query = bottom[2].text_input("Freitextsuche", key="event_search", placeholder="z. B. sshd oder root")
     include_raw = st.checkbox(
         "Rohlogs in die Suche einbeziehen (können sensible Daten enthalten)",
         value=False,
@@ -379,9 +492,9 @@ def events_page(events: list[dict]) -> None:
     )
     rows = filter_text(rows, query, include_raw=include_raw)
 
-    st.caption(f"{len(rows)} von {len(events)} geladenen Events.")
+    st.caption(f"{len(rows)} von {len(events)} geladenen Events")
     if not rows:
-        st.info("Keine Events für diese Auswahl.")
+        empty_state("Keine passenden Events", "Ändere die Filter oder entferne den Suchbegriff.", "🧩")
         return
 
     selected = selectable_table(
@@ -389,9 +502,7 @@ def events_page(events: list[dict]) -> None:
             {
                 "Zeit (UTC)": row.get("timestamp"),
                 "Host": row.get("host"),
-                "Action": ACTIONS.get(
-                    row.get("action"), str(row.get("action", "Unbekannt"))
-                ),
+                "Aktivität": ACTIONS.get(row.get("action"), str(row.get("action", "Unbekannt"))),
                 "Benutzer": row.get("user"),
                 "Quell-IP": row.get("src_ip"),
                 "Quelle": row.get("source"),
@@ -404,6 +515,14 @@ def events_page(events: list[dict]) -> None:
         event = rows[selected]
         with st.container(border=True):
             st.subheader("Event-Details")
+            st.write(
+                f"**{ACTIONS.get(event.get('action'), event.get('action'))}** · "
+                f"{event.get('host')} · {event.get('timestamp')}"
+            )
+            detail_cols = st.columns(3)
+            detail_cols[0].metric("Benutzer", event.get("user") or "–")
+            detail_cols[1].metric("Quell-IP", event.get("src_ip") or "–")
+            detail_cols[2].metric("Quelle", event.get("source") or "–")
             st.json({field: value for field, value in event.items() if field != "raw"})
             with st.expander("Original-Log anzeigen", expanded=False):
                 st.caption("Rohlogs können Benutzernamen, IP-Adressen oder andere sensible Inhalte enthalten.")
@@ -414,124 +533,162 @@ def rules_page(rules: list[dict]) -> None:
     if not rules:
         st.error("Die Regeldatei konnte nicht geladen werden.")
         return
-
-    st.caption(
-        f"{len(rules)} Regeln aus rules.yaml. Die Seite zeigt die Konfiguration, "
-        "nicht den Laufzeitstatus der Detection Engine."
+    st.markdown(
+        f'<div class="muted-note">🧠 Das Mini-SOC hat aktuell <b>{len(rules)} Regeln</b> '
+        'in der YAML-Konfiguration. Jede Regel sucht nach einem bestimmten Muster – '
+        'keine einzelne Regel sieht automatisch den ganzen PC.</div>',
+        unsafe_allow_html=True,
     )
-    for rule in rules:
-        severity_label = SEVERITY.get(
-            rule.get("severity"), (str(rule.get("severity")), "#9AA7B7")
-        )[0]
-        with st.expander(f"{severity_label}: {rule_title(str(rule.get('id', 'unbekannt')))}"):
-            match = rule.get("match") or {}
-            action = match.get("action")
+    severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+    ordered = sorted(
+        rules,
+        key=lambda rule: (severity_order.get(rule.get("severity"), 9), str(rule.get("id", ""))),
+    )
+    for rule in ordered:
+        rule_id = str(rule.get("id", "unbekannt"))
+        severity = str(rule.get("severity", "unknown"))
+        severity_label, color = SEVERITY.get(severity, (severity, "#a9bbd0"))
+        action = (rule.get("match") or {}).get("action")
+        threshold = rule.get("threshold", 1)
+        window = rule.get("window_seconds", 60)
+        with st.expander(f"{severity_label}  ·  {rule_title(rule_id)}"):
             st.write(rule.get("description", "Keine Beschreibung verfügbar."))
-            st.write(f"**Warum wichtig:** {WHY.get(action, 'Für diese Regel ist keine zusätzliche Erklärung hinterlegt.')}")
-            st.write(
-                f"**Severity:** {rule.get('severity', 'nicht festgelegt')}  "
-                f"· **Schwelle:** {rule.get('threshold', 1)} Events  "
-                f"· **Zeitfenster:** {rule.get('window_seconds', 60)} Sekunden"
-            )
-            st.write(f"**Gruppierung:** {rule.get('group_by') or 'keine'}")
+            metric_cards([
+                ("Schwelle", threshold, color),
+                ("Zeitfenster", f"{window} s", "#56c5f5"),
+                ("Gruppierung", rule.get("group_by") or "keine", "#b6a2ff"),
+            ])
+            st.markdown("**Was bedeutet das?**")
+            st.write(WHY.get(action, "Diese Regel prüft eine definierte Kombination aus Event-Feldern."))
             if rule.get("distinct_by"):
                 st.write(
-                    f"**Unterschiedliche Werte:** {rule['distinct_by']} "
-                    f"(mindestens {rule.get('min_distinct', 'nicht festgelegt')})"
+                    f"Zusätzlich werden mindestens {rule.get('min_distinct')} verschiedene "
+                    f"Werte im Feld {rule.get('distinct_by')} verlangt."
                 )
-            if rule.get("suppress_if_matched_by"):
-                st.write("**Unterdrückt bei:** " + ", ".join(rule["suppress_if_matched_by"]))
-            with st.expander("Vollständige Regelkonfiguration"):
+            st.caption(
+                "Wichtig: Schwellen sind Startwerte für das Zielnetz. Normale Wartung "
+                "oder Administrationsaufgaben können ebenfalls ein Muster auslösen."
+            )
+            with st.expander("Technische YAML-Konfiguration"):
                 st.json(rule)
 
 
-def status_page(loaded_at: str, events: list[dict], findings: list[dict], rule_count: int) -> None:
-    st.success(f"SQLite-Abfrage erfolgreich · Daten geladen um {loaded_at}.")
-    st.success("Dashboard-Oberfläche wurde erfolgreich erzeugt.")
-    st.caption(
-        "Diese Prüfungen bestätigen nur die erfolgreiche Abfrage bzw. Darstellung. "
-        "Sie sind kein Nachweis dafür, dass das System vollständig geschützt ist."
-    )
-    st.subheader("Geladene Daten")
-    metric_cards(
-        [
-            ("Events", len(events), "#38BDF8"),
-            ("Findings", len(findings), "#38BDF8"),
-            ("Detection-Regeln", rule_count, "#A78BFA"),
-        ]
-    )
-    st.subheader("Komponenten")
-    for name in ("Collector", "Normalizer", "Detection Engine", "Telegram Alerter"):
-        st.info(f"{name}: im Projekt vorhanden; ein eigener Laufzeit-Healthcheck fehlt noch.")
-
-    st.subheader("Aktuelle Einschränkungen")
+def _status_card(title: str, status: str, description: str, color: str) -> None:
     st.markdown(
-        """
-- Der Collector liest aktuell einen Snapshot der letzten N Zeilen; kontinuierliches Tailen und Rotation fehlen.
-- Die Detection Engine ist noch nicht mit einem permanenten Scheduler verbunden.
-- Persistente Alarm-Deduplizierung und Dashboard-Anmeldung fehlen.
-- Die Oberfläche ist read-only und für lokalen Betrieb vorgesehen.
-"""
+        '<div class="status-card"><strong><i class="status-dot" style="--dot:{}"></i>{}</strong>'
+        '<span><b>{}</b><br/>{}</span></div>'.format(
+            color, escape(title), escape(status), escape(description)
+        ),
+        unsafe_allow_html=True,
     )
-    st.subheader("Geplant")
-    for item in (
-        "Prozessüberwachung",
-        "Netzwerküberwachung",
-        "Dateiüberwachung",
-        "Windows Event Log",
-        "Linux journald / auditd",
-        "macOS-Systemereignisse",
-        "Isolation Forest",
-        "Zeitliche Korrelation",
-    ):
-        st.write(f"• {item} (geplant)")
+
+
+def status_page(loaded_at: str, events: list[dict], findings: list[dict], rule_count: int) -> None:
+    st.markdown(
+        '<div class="muted-note">🩺 Diese Seite zeigt, was in diesem Dashboard-Lauf '
+        'erfolgreich abgefragt wurde und welche Module im Projekt vorhanden sind. '
+        'Sie ist <b>kein vollständiger Live-Healthcheck</b> des PCs.</div>',
+        unsafe_allow_html=True,
+    )
+    metric_cards([
+        ("Events geladen", len(events), "#56c5f5"),
+        ("Findings geladen", len(findings), "#b6a2ff"),
+        ("Detection-Regeln", rule_count, "#4adea0"),
+    ])
+    st.caption(f"Datenbankabfrage erfolgreich · letzter Dashboard-Lauf: {loaded_at}")
+    st.subheader("Komponenten im Überblick")
+    left, right = st.columns(2)
+    with left:
+        _status_card("SQLite Storage", "Abfrage erfolgreich", "Events und Findings wurden aus der lokalen Datenbank gelesen.", "#4adea0")
+        _status_card("Collector", "Snapshot-Modul vorhanden", "Liest derzeit die letzten N Zeilen; der kontinuierliche Betrieb ist noch nicht integriert.", "#fbbf5a")
+        _status_card("Normalizer", "Parser vorhanden", "Vereinheitlicht bekannte SSH-, sudo- und useradd-Logzeilen.", "#4adea0")
+    with right:
+        _status_card("Detection Engine", "Regeln geladen" if rule_count else "Regeln nicht verfügbar", "YAML-Regeln können von der Oberfläche geladen und angezeigt werden.", "#4adea0" if rule_count else "#ff6b7a")
+        _status_card("Anomalieerkennung", "Modul vorhanden", "Isolation Forest ist ein separater Scoring-Baustein und läuft noch nicht als dauerhafte Pipeline.", "#56c5f5")
+        telegram = bool(os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"))
+        _status_card("Telegram Alerter", "Zugangsdaten vorhanden" if telegram else "Optional / nicht konfiguriert", "Die tatsächliche Zustellung wird hier nicht getestet.", "#4adea0" if telegram else "#899bb0")
+
+    st.subheader("Was noch nicht aktiv ist")
+    pending = [
+        ("⏱️", "Automatischer Dauerbetrieb", "Noch kein dauerhaft laufender Worker oder Scheduler."),
+        ("📡", "Live-Collector", "Kein durchgehendes Tailen mit automatischer Aktualisierung im Dashboard-Stand."),
+        ("🧩", "PC-weite Telemetrie", "Prozesse, Netzwerkverbindungen und Dateiänderungen fehlen noch."),
+        ("🔐", "Remote-Zugriff", "Das Dashboard ist lokal und read-only; für Remote-Betrieb fehlt Zugriffsschutz."),
+    ]
+    for icon, title, description in pending:
+        st.markdown(f"**{icon} {title}**  \n{description}")
 
 
 def info_page(rule_count: int) -> None:
     telegram_configured = all(
-        os.environ.get(key)
-        for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
+        os.environ.get(key) for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
     )
-    st.write(
-        f"**Telegram konfiguriert:** {'Ja' if telegram_configured else 'Nein'} "
-        "(die Zustellung wurde nicht getestet)"
+    st.subheader("Konfiguration")
+    left, right = st.columns(2)
+    with left:
+        _status_card("Datenbank", "SQLite", "Lokale Speicherung unter data/soc.db.", "#56c5f5")
+        _status_card("Detection-Regeln", f"{rule_count} geladen", "Regeldefinitionen stehen in src/detectors/rules.yaml.", "#4adea0")
+    with right:
+        _status_card(
+            "Telegram",
+            "Konfiguriert" if telegram_configured else "Nicht konfiguriert",
+            "Es wird nur geprüft, ob Umgebungsvariablen vorhanden sind – niemals deren Inhalt.",
+            "#4adea0" if telegram_configured else "#899bb0",
+        )
+        _status_card("Oberfläche", "Read-only", "Diese App ändert weder System- noch Detector-Einstellungen.", "#56c5f5")
+
+    st.subheader("Datenschutz & Sicherheit")
+    st.markdown(
+        """
+- **Rohlogs:** werden im Event-Explorer nicht standardmäßig angezeigt. Sie können sensible Benutzernamen, IP-Adressen und weitere Inhalte enthalten.
+- **Secrets:** Telegram-Token und Chat-ID werden nur auf Vorhandensein geprüft. Ihre Werte werden nicht in der Oberfläche ausgegeben.
+- **Netzwerk:** Das Dashboard ist lokal gedacht. Remote-Betrieb bleibt ohne Authentifizierung und Zugriffsschutz deaktiviert.
+- **Datenhaltung:** Events und Findings werden lokal in SQLite gespeichert. Aufbewahrung, Bereinigung und Backup-Routine müssen noch festgelegt werden.
+"""
     )
-    st.write("**Datenbank:** SQLite")
-    st.write(f"**Ladegrenze:** {MAX_EVENTS} Events und {MAX_FINDINGS} Findings")
-    st.write(f"**Regeln in der Datei:** {rule_count}")
-    st.write("**Version:** nicht verfügbar")
-    st.info("Diese Oberfläche liest nur. Einstellungen und Alarmzustände lassen sich hier nicht ändern.")
+    st.info("Diese Oberfläche bietet aktuell keine editierbaren Einstellungen. Sie dient der sicheren Anzeige und Einordnung.")
 
 
-PAGES = {
-    "Übersicht": "overview",
-    "Findings / Alarme": "findings",
-    "Events / Log-Explorer": "events",
-    "Detection-Regeln": "rules",
-    "Systemstatus": "status",
-    "Einstellungen / Informationen": "info",
-}
+# Sidebar labels and the AppTest navigation key remain stable.
+st.sidebar.markdown(
+    '<div class="soc-brand"><div class="soc-brand-icon">🛡️</div>'
+    '<div><div class="soc-brand-title">MINI-SOC</div>'
+    '<div class="soc-brand-sub">SECURITY COMMAND CENTER</div></div></div>',
+    unsafe_allow_html=True,
+)
+st.sidebar.markdown("**Navigation**")
+page = st.sidebar.radio("Navigation", list(PAGES), key="main_navigation", label_visibility="collapsed")
+st.sidebar.divider()
+st.sidebar.markdown("**Betriebsmodus**")
+st.sidebar.markdown('<div class="soc-pill warning">● Snapshot · Read-only</div>', unsafe_allow_html=True)
+st.sidebar.caption("Lokale Ansicht · keine automatische Live-Aktualisierung")
+st.sidebar.caption("Rohlogs werden standardmäßig ausgeblendet.")
 
-st.sidebar.title("🛡️ Mini-SOC")
-page = st.sidebar.radio("Navigation", list(PAGES), key="main_navigation")
-st.sidebar.caption("Lokaler Betrieb · Read-only")
-st.sidebar.caption("Keine Live-Überwachung oder automatische Aktualisierung")
+icon, headline, description = PAGES[page]
+st.markdown(
+    '<div class="hero">'
+    '<div class="hero-top">LOCAL SECURITY · COMMAND CENTER</div>'
+    '<h1>{} {}</h1><p>{}</p>'
+    '<div class="hero-meta"><span class="soc-pill">🛡️ Mini-SOC</span>'
+    '<span class="soc-pill warning">● Snapshot-Modus</span>'
+    '<span class="soc-pill">🔒 Read-only</span></div></div>'.format(
+        escape(icon), escape(headline), escape(description)
+    ),
+    unsafe_allow_html=True,
+)
 
-st.title("Mini-SOC")
-st.caption(f"Sicherheitsübersicht · {page}")
-st.markdown('<div class="scan-line"></div>', unsafe_allow_html=True)
-
-header_left, header_right = st.columns([3, 1])
+header_left, header_right = st.columns([4, 1])
 with header_left:
-    st.caption("Lokale Momentaufnahme aus SQLite")
+    st.caption("Lokale Sicherheitsdaten · Zeitstempel in Tabellen sind UTC")
 with header_right:
-    st.button("↻ Daten neu laden", help="Lädt die Datenbankabfragen durch einen App-Neulauf erneut.")
+    if st.button("↻ Neu laden", type="primary", use_container_width=True, help="Führt die lokalen Datenbankabfragen erneut aus."):
+        st.rerun()
 
 try:
     init_db()
     events = get_recent_events(MAX_EVENTS)
     findings = get_recent_findings(MAX_FINDINGS)
-except Exception as exc:  # Keine internen Details oder Stacktraces im Dashboard anzeigen.
+except Exception as exc:
     st.error(
         f"Datenbank konnte nicht geladen werden ({type(exc).__name__}). "
         "Prüfe den lokalen data/-Ordner."
@@ -550,18 +707,21 @@ except Exception as exc:
     )
 
 loaded_at = datetime.now().astimezone().strftime("%H:%M:%S %Z")
-st.caption(f"Daten geladen um {loaded_at} · UTC-Zeitstempel werden in den Tabellen entsprechend markiert.")
-
-selected_page = PAGES[page]
-if selected_page == "overview":
+if page == "Übersicht":
     overview_page(events, findings)
-elif selected_page == "findings":
+elif page == "Findings / Alarme":
     findings_page(findings, rules_by_id)
-elif selected_page == "events":
+elif page == "Events / Log-Explorer":
     events_page(events)
-elif selected_page == "rules":
+elif page == "Detection-Regeln":
     rules_page(rules_cache)
-elif selected_page == "status":
+elif page == "Systemstatus":
     status_page(loaded_at, events, findings, len(rules_cache))
 else:
     info_page(len(rules_cache))
+
+st.divider()
+st.caption(
+    "Mini-SOC · Ein lokaler Lern- und Überwachungsprototyp. "
+    "Findings sind Hinweise zur Prüfung, keine automatischen Urteile."
+)
