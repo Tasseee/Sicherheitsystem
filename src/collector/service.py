@@ -203,15 +203,25 @@ def _poll_one_source(source: dict[str, Any]) -> dict[str, Any]:
         raise SourcePollError(
             f"source {source_id} changed while being read; its cursor was not advanced"
         )
+    draining = result.get("draining", [])
+    inserted_total = int(active.get("inserted", 0)) + sum(
+        int(item.get("inserted", 0)) for item in draining
+    )
+    reused_total = int(active.get("reused", 0)) + sum(
+        int(item.get("reused", 0)) for item in draining
+    )
+    result["poll_totals"] = {
+        "inserted": inserted_total,
+        "reused": reused_total,
+        "draining_generations": len(draining),
+    }
     _audit_source(
         source,
         "poll_success",
         generation_id=result.get("active_generation_id"),
         details={
-            "inserted": int(active.get("inserted", 0)),
-            "reused": int(active.get("reused", 0)),
-            "new_byte_offset": int(active.get("new_byte_offset", 0)),
-            "draining_generations": len(result.get("draining", [])),
+            **result["poll_totals"],
+            "active_byte_offset": int(active.get("new_byte_offset", 0)),
         },
     )
     return result
@@ -247,8 +257,8 @@ def poll_once(
             active = result["active"]
             source_results.append({
                 "source_id": source["source_id"],
-                "inserted": int(active.get("inserted", 0)),
-                "reused": int(active.get("reused", 0)),
+                "inserted": int(result["poll_totals"]["inserted"]),
+                "reused": int(result["poll_totals"]["reused"]),
                 "new_byte_offset": int(active.get("new_byte_offset", 0)),
                 "status": "ok",
             })

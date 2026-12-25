@@ -243,3 +243,40 @@ def test_yaml_capacity_error_skips_entire_correlation_persistence(tmp_db, tmp_pa
         item["event_type"] == "correlation_capacity_error"
         for item in phase9.get_audit_entries("capacity-source")
     )
+
+
+def test_service_counts_events_read_from_rotated_and_active_generations(tmp_db, tmp_path):
+    active = tmp_path / "auth.log"
+    rotated = tmp_path / "auth.log.1"
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    active.write_bytes(_auth_line(
+        now - timedelta(seconds=20),
+        "Failed password for root from 8.8.8.8 port 22 ssh2",
+    ))
+    source = _source("rotation-count-source", active)
+
+    first = poll_once([source])
+    assert first["ok"] is True
+    assert first["source_results"][0]["inserted"] == 1
+
+    with active.open("ab") as handle:
+        handle.write(_auth_line(
+            now - timedelta(seconds=10),
+            "Failed password for root from 8.8.8.8 port 22 ssh2",
+        ))
+    active.rename(rotated)
+    active.write_bytes(_auth_line(
+        now - timedelta(seconds=5),
+        "Accepted password for root from 8.8.8.8 port 22 ssh2",
+    ))
+
+    second = poll_once([source])
+    assert second["ok"] is True
+    assert second["source_results"][0]["inserted"] == 2
+
+    audit = [
+        item for item in phase9.get_audit_entries("rotation-count-source")
+        if item["event_type"] == "poll_success"
+    ][-1]
+    assert audit["details"]["inserted"] == 2
+    assert audit["details"]["draining_generations"] == 1
