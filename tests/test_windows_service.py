@@ -57,7 +57,7 @@ def test_bootstrap_persists_recent_events_and_advances_over_unmapped_records(tmp
     now = datetime.now(timezone.utc)
     records = [
         WindowsEventRecord(1, _xml(1, 4625, now - timedelta(seconds=30))),
-        WindowsEventRecord(2, _xml(2, 4688, now - timedelta(seconds=20))),
+        WindowsEventRecord(2, _xml(2, 6000, now - timedelta(seconds=20))),
         WindowsEventRecord(3, _xml(3, 4625, now - timedelta(seconds=10))),
     ]
 
