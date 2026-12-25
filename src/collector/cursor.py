@@ -197,7 +197,8 @@ def _ingest_generation(
         raise FileChangedDuringRead("path no longer identifies the expected file generation")
 
     with open(path, "rb") as handle:
-        fd_identity, _, fd_stat = _identity_from_stat(os.fstat(handle.fileno()), path)
+        fd_stat = os.fstat(handle.fileno())
+        fd_identity, _ = _identity_from_stat(fd_stat, path)
         path_identity, _, path_stat = _path_identity(path)
         if fd_identity != generation["file_identity"] or path_identity != fd_identity:
             raise FileChangedDuringRead("file was replaced while opening")
