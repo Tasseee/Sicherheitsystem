@@ -11,13 +11,13 @@ from typing import Iterator
 from uuid import uuid4
 
 from normalizer.schema import Event, Finding
-from .models import PHASE9_SCHEMA_STATEMENTS, SCHEMA_STATEMENTS
+from .models import (\n    PHASE9_SCHEMA_STATEMENTS, SCHEMA_STATEMENTS,\n    WINDOWS_EVENTLOG_SCHEMA_STATEMENTS,\n)
 
 logger = logging.getLogger(__name__)
 DB_PATH = "data/soc.db"
 DEFAULT_TIMEOUT_SECONDS = 15
 MAX_QUERY_LIMIT = 10_000
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
@@ -85,6 +85,13 @@ def _migrate_v0_to_v1(connection: sqlite3.Connection) -> None:
     connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
+def _migrate_v1_to_v2(connection: sqlite3.Connection) -> None:
+    """Additive Windows Event Log cursor migration; caller owns an IMMEDIATE transaction."""
+    for statement in WINDOWS_EVENTLOG_SCHEMA_STATEMENTS:
+        connection.execute(statement)
+    connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
 def init_db() -> None:
     """Erstellt Legacy-Tabellen und führt Schema-Version 0→1 atomar aus."""
     with _get_conn() as connection:
@@ -102,6 +109,11 @@ def init_db() -> None:
             with connection:
                 connection.execute("BEGIN IMMEDIATE")
                 _migrate_v0_to_v1(connection)
+            version = 1
+        if version == 1:
+            with connection:
+                connection.execute("BEGIN IMMEDIATE")
+                _migrate_v1_to_v2(connection)
 
 
 def insert_event(event_dict: dict | Event) -> None:

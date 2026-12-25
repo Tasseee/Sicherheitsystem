@@ -109,3 +109,19 @@ PHASE9_SCHEMA_STATEMENTS = (
     """CREATE INDEX IF NOT EXISTS idx_finding_events_event
         ON finding_events(event_id)""",
 )
+
+
+WINDOWS_EVENTLOG_SCHEMA_STATEMENTS = (
+    """CREATE TABLE IF NOT EXISTS windows_eventlog_sources (
+        source_id TEXT PRIMARY KEY,
+        channel TEXT NOT NULL CHECK (channel IN ('Security', 'System')),
+        generation_id TEXT NOT NULL,
+        last_record_id INTEGER NOT NULL DEFAULT 0 CHECK (last_record_id >= 0),
+        cursor_version INTEGER NOT NULL DEFAULT 0 CHECK (cursor_version >= 0),
+        initialized INTEGER NOT NULL DEFAULT 0 CHECK (initialized IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )""",
+    """CREATE INDEX IF NOT EXISTS idx_windows_eventlog_channel
+        ON windows_eventlog_sources(channel, updated_at DESC)""",
+)
