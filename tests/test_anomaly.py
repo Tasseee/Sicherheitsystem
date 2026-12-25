@@ -6,7 +6,6 @@ import pytest
 
 from detectors.anomaly import (
     FEATURE_NAMES,
-    AnomalyResult,
     FeatureWindow,
     build_feature_windows,
     score_windows,
@@ -192,21 +191,14 @@ def test_low_feature_diversity_blocks_model():
 def test_baseline_with_30_to_99_windows_is_thin_and_finding_severity_low():
     trained = train_baselines(make_windows("h1", 50))
     assert trained.host_infos["h1"].status == "baseline_thin"
-    fake = AnomalyResult(
-        host="h1",
-        window_start=50 * 300,
-        window_end=51 * 300,
-        event_count=10,
-        is_anomaly=True,
-        anomaly_score=0.1,
-        decision_threshold=0.0,
-        features=(10.0, 2.0, 3.0, 1.0, 0.0, 2.0, 1.0, 0.4),
-        baseline_status="baseline_thin",
-        baseline_window_count=50,
-        variable_feature_columns=5,
-        contamination=0.05,
+    # Exercise the real scoring -> Finding conversion path, not a fabricated result.
+    extreme = FeatureWindow(
+        "h1", 50 * 300, 51 * 300, 50,
+        (50.0, 15.0, 2.0, 10.0, 3.0, 12.0, 5.0, 15 / 17),
     )
-    finding = to_findings([fake])[0]
+    result = score_windows([extreme], trained)[0]
+    assert result.is_anomaly is True
+    finding = to_findings([result])[0]
     assert finding.severity == "low"
     finding.validate()
 
@@ -250,16 +242,25 @@ def test_normal_synthetic_scoring_same_support_range_is_not_anomalous():
     assert all(result.is_anomaly is False for result in results)
 
 
-def test_moderate_spike_in_normal_feature_range_is_not_anomalous():
+def test_moderate_new_spike_within_robust_range_is_not_anomalous():
     baseline = make_windows("h1", 200)
     trained = train_baselines(baseline, contamination=0.05)
-    # This window exactly matches a feature vector already observed in baseline.
-    sample = baseline[50]
+    # login_failed median=3, MAD=1; six failures are a new ~2.02 robust-MAD
+    # deviation, while the other features remain in the baseline's ordinary range.
     scoring = FeatureWindow(
-        "h1", 200 * 300, 201 * 300, sample.event_count, sample.features
+        "h1",
+        200 * 300,
+        201 * 300,
+        19,
+        (19.0, 6.0, 5.0, 1.0, 1.0, 4.0, 2.0, 6.0 / 11.0),
     )
     result = score_windows([scoring], trained)[0]
     assert result.is_anomaly is False
+    failed_deviation = next(
+        item for item in result.feature_deviations
+        if item.feature_name == "login_failed_count"
+    )
+    assert failed_deviation.robust_deviation == pytest.approx(2.024, abs=0.01)
 
 
 def test_extreme_volume_and_diversity_case_is_anomalous():
@@ -335,3 +336,25 @@ def test_feature_window_validation_rejects_nonfinite_values():
     )
     with pytest.raises(ValueError, match="finite"):
         train_baselines([bad] * 30)
+
+@pytest.mark.parametrize(
+    "features",
+    [
+        (1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0),
+        (1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0),
+    ],
+)
+def test_distinct_counts_cannot_exceed_event_count(features):
+    invalid = FeatureWindow("h1", 0, 300, 1, features)
+    with pytest.raises(ValueError, match="cannot exceed event_count"):
+        train_baselines([invalid] * 30)
+
+
+def test_pre_epoch_timestamps_are_supported_with_negative_utc_windows():
+    result = build_feature_windows(
+        [make_event(ts="1969-12-31T23:59:59+00:00")]
+    )
+    assert len(result.windows) == 1
+    assert result.windows[0].window_start == -300
+    assert result.windows[0].window_end == 0
+

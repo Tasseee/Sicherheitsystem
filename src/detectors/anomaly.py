@@ -85,6 +85,10 @@ class BaselineTrainingResult:
 
 @dataclass(frozen=True)
 class AnomalyResult:
+    """Score = -sklearn decision_function; values > 0.0 are anomalous.
+    The public 0.0 threshold is applied after negation. contamination calibrates
+    scikit-learn's internal offset and does not change this public threshold.
+    """
     host: str
     window_start: int
     window_end: int
@@ -176,7 +180,13 @@ def _validate_feature_window(window: FeatureWindow) -> None:
         values.append(val)
     if values[0] != float(window.event_count):
         raise ValueError("event_count must equal features[0]")
-    for idx, name in enumerate(FEATURE_NAMES[1:7], start=1):
+    for idx, name in enumerate(FEATURE_NAMES[1:5], start=1):
+        if values[idx] < 0 or not values[idx].is_integer():
+            raise ValueError(f"{name} must be a non-negative integer")
+        if values[idx] > window.event_count:
+            raise ValueError(f"{name} cannot exceed event_count")
+    # Distinct counts are also bounded by the number of source events.
+    for idx, name in ((5, "distinct_user_count"), (6, "distinct_src_ip_count")):
         if values[idx] < 0 or not values[idx].is_integer():
             raise ValueError(f"{name} must be a non-negative integer")
         if values[idx] > window.event_count:
@@ -367,7 +377,13 @@ def score_windows(
     scoring_windows: Sequence[FeatureWindow],
     trained_baselines: BaselineTrainingResult,
 ) -> list[AnomalyResult]:
-    """Score only later windows. Model fitting is never performed in this function."""
+    """Score only later windows; model fitting is never performed here.
+
+    anomaly_score = -IsolationForest.decision_function(X): higher values are
+    more anomalous and the public decision threshold is 0.0 after negation.
+    The contamination parameter calibrates scikit-learn's internal offset;
+    it is not an attack probability and does not change the public threshold.
+    """
     if not isinstance(trained_baselines, BaselineTrainingResult):
         raise TypeError("trained_baselines must be BaselineTrainingResult")
     by_host = _validate_window_groups(tuple(scoring_windows), label="scoring")
