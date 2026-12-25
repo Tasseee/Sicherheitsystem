@@ -61,6 +61,7 @@ def test_real_poll_ingests_auth_log_and_runs_both_detection_pipelines(tmp_db, tm
     assert len(db.get_recent_events(20)) == 6
 
     recent = db.get_recent_findings(20)
+    assert {row["detected_at"] for row in recent} == {result["evaluation_time_utc"]}
     rule_ids = {row["rule_id"] for row in recent}
     assert "temporal_failed_login_then_success" in rule_ids
     assert any(rule_id in {"ssh_bruteforce", "root_login_external"} for rule_id in rule_ids)
