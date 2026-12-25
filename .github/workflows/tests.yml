@@ -40,10 +40,12 @@ jobs:
 
           pages = [
               "Übersicht",
+              "Einrichtung & Diagnose",
               "Findings / Alarme",
               "Events / Log-Explorer",
               "Detection-Regeln",
               "Systemstatus",
+              "Backup & Wiederherstellung",
               "Einstellungen / Informationen",
           ]
 
@@ -55,7 +57,7 @@ jobs:
               app.run(timeout=30)
               assert not app.exception, f"{page}: {app.exception}"
 
-          print("Alle sechs Dashboard-Seiten wurden ohne App-Ausnahme gestartet.")
+          print("Alle acht Dashboard-Seiten wurden ohne App-Ausnahme gestartet.")
           PY
 
   windows-collector:

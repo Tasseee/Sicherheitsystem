@@ -1,5 +1,13 @@
 $ErrorActionPreference = "Stop"
 
+try {
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [Console]::OutputEncoding = $utf8
+    $OutputEncoding = $utf8
+} catch {
+    # Encoding setup is best-effort; do not block installation on unusual hosts.
+}
+
 function Initialize-MiniSocConsole {
     try {
         $Host.UI.RawUI.WindowTitle = "MINI-SOC  //  WINDOWS INSTALLER"

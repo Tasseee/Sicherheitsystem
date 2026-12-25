@@ -11,13 +11,13 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from collector.windows_eventlog import query_event_records  # noqa: E402
-from collector.windows_service import DEFAULT_CONFIG, load_windows_config  # noqa: E402
+from collector.diagnostics import inspect_windows_channels  # noqa: E402
+from collector.windows_service import DEFAULT_CONFIG  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Check local read access to configured Windows Event Log channels."
+        description="Read-only check of configured local Windows Event Log channels."
     )
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     args = parser.parse_args(argv)
@@ -26,41 +26,42 @@ def main(argv: list[str] | None = None) -> int:
         print("[FEHLER] Dieser Vorab-Check benötigt Windows.")
         return 2
 
-    try:
-        config = load_windows_config(args.config)
-    except Exception as exc:
-        print(f"[FEHLER] Konfiguration ungültig: {type(exc).__name__}: {exc}")
-        return 2
-
-    failures = 0
     print("Mini-SOC Windows-Vorab-Check")
     print(f"Konfiguration: {args.config}")
-    for source in config["sources"]:
-        channel = source["channel"]
-        try:
-            records = query_event_records(channel, after_record_id=None, limit=1)
-        except Exception as exc:
-            failures += 1
-            print(
-                f"[FEHLER] {channel}: Lesen nicht möglich "
-                f"({type(exc).__name__}: {exc})"
-            )
+    print("Es wird höchstens ein Datensatz je aktiviertem Kanal gelesen; es wird nichts gespeichert.")
+    try:
+        results = inspect_windows_channels(args.config)
+    except Exception as exc:
+        print(f"[FEHLER] Konfiguration oder Kanalprüfung fehlgeschlagen: {type(exc).__name__}: {exc}")
+        return 2
+
+    failures = []
+    for item in results:
+        channel = item["channel"]
+        if item["status"] == "ok":
+            print(f"[OK] {channel}: {item['detail']}")
+        elif item["status"] == "permission_denied":
+            print(f"[BLOCKIERT] {channel}: Keine Leseberechtigung für den aktuellen Windows-Benutzer.")
+            failures.append(item)
         else:
-            detail = (
-                "ein aktueller Datensatz lesbar"
-                if records
-                else "Kanal lesbar, aktuell keine Datensätze"
-            )
-            print(f"[OK] {channel}: {detail}")
+            print(f"[FEHLER] {channel}: {item['detail']}")
+            failures.append(item)
 
     if failures:
+        blocked_channels = ", ".join(item["channel"] for item in failures)
+        print("")
+        print(f"[HINWEIS] Nicht lesbare oder nicht prüfbare Kanäle: {blocked_channels}")
         print(
-            "Mindestens ein Kanal ist nicht lesbar. Prüfe nur die Leseberechtigung "
-            "für den betroffenen Kanal; starte den Collector nicht pauschal als Administrator."
+            "Prüfe nur die Leseberechtigung bzw. Verfügbarkeit dieser Kanäle. "
+            "Der Installer ändert keine Windows-Rechte und startet den Collector nicht pauschal als Administrator."
+        )
+        print(
+            "Du kannst in config/windows-sources.yaml einen nicht benötigten Kanal ausdrücklich "
+            "mit enabled: false deaktivieren. Die Erkennungen dieses Kanals fehlen dann."
         )
         return 1
 
-    print("Vorab-Check erfolgreich. Es wurden keine Prüfdaten gespeichert.")
+    print("[OK] Alle aktivierten Kanäle sind lesbar. Es wurden keine Prüfdaten gespeichert.")
     return 0
 
 

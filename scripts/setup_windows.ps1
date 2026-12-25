@@ -104,6 +104,7 @@ Write-MiniSocStatus -Kind OK -Message "Alle Projektabhängigkeiten sind installi
 
 $ConfigPath = Join-Path $ProjectRoot "config\windows-sources.yaml"
 $ExamplePath = Join-Path $ProjectRoot "config\windows-sources.example.yaml"
+$RestrictedMode = $false
 if (-not (Test-Path $ConfigPath)) {
     Copy-Item $ExamplePath $ConfigPath
     Write-MiniSocStatus -Kind OK -Message "Lokale Windows-Konfiguration wurde angelegt."
@@ -132,10 +133,35 @@ try {
     Write-MiniSocStep -Number 5 -Total 7 -Title "WINDOWS EVENTLOG-ZUGRIFF"
     Write-MiniSocStatus -Kind INFO -Message "Prüfe die lokalen Leserechte für Windows-Ereignisprotokolle..."
     & $VenvPython scripts/check_windows_setup.py --config $ConfigPath
-    if ($LASTEXITCODE -ne 0) {
-        throw "Windows-Vorab-Check fehlgeschlagen. Prüfe die Leserechte der konfigurierten Kanäle. Es wurden keine Autostart-Aufgaben eingerichtet."
+    $preflightExit = $LASTEXITCODE
+    if ($preflightExit -ne 0) {
+        Write-MiniSocStatus -Kind WARN -Message "Mindestens ein aktivierter Windows-Kanal ist nicht lesbar."
+        Write-Host ""
+        Write-Host "  Du kannst abbrechen und die Leseberechtigung später gezielt prüfen." -ForegroundColor White
+        Write-Host "  Oder ausdrücklich im eingeschränkten Modus fortfahren:" -ForegroundColor White
+        Write-Host "  - Nur Kanäle mit eindeutigem 'Access is denied' werden deaktiviert." -ForegroundColor Yellow
+        Write-Host "  - Andere Fehler führen weiterhin zum Abbruch." -ForegroundColor Yellow
+        Write-Host "  - Die bisherige Konfiguration wird vorher als Backup gesichert." -ForegroundColor Yellow
+        Write-Host "  - Security deaktiviert bedeutet: keine Windows-Login-/Security-Erkennungen." -ForegroundColor Red
+        $choice = Read-Host "Eingeschränkten Modus aktivieren und fortfahren? [j/N]"
+        if ($choice -match '^[JjYy]$') {
+            Write-MiniSocStatus -Kind WARN -Message "Richte den eingeschränkten Modus nur für bestätigte Berechtigungsfehler ein..."
+            & $VenvPython scripts/configure_windows_sources.py --config $ConfigPath --disable-unreadable
+            if ($LASTEXITCODE -ne 0) {
+                throw "Der eingeschränkte Modus konnte nicht sicher eingerichtet werden. Die Installation wurde gestoppt."
+            }
+            & $VenvPython scripts/check_windows_setup.py --config $ConfigPath
+            if ($LASTEXITCODE -ne 0) {
+                throw "Der erneute Windows-Vorab-Check ist fehlgeschlagen. Es wurden keine Autostart-Aufgaben eingerichtet."
+            }
+            $RestrictedMode = $true
+            Write-MiniSocStatus -Kind OK -Message "Eingeschränkte Konfiguration wurde gespeichert; lesbare Kanäle sind bereit."
+        } else {
+            throw "Windows-Vorab-Check abgebrochen. Prüfe die Leserechte der genannten Kanäle. Es wurden keine Autostart-Aufgaben eingerichtet."
+        }
+    } else {
+        Write-MiniSocStatus -Kind OK -Message "Alle aktivierten Windows-Ereignisprotokolle sind lesbar."
     }
-    Write-MiniSocStatus -Kind OK -Message "Windows-Ereignisprotokolle sind lesbar."
 
     Write-MiniSocStep -Number 6 -Total 7 -Title "COLLECTOR TESTLAUF"
     Write-MiniSocStatus -Kind INFO -Message "Führe einen einmaligen Collector-Lauf durch..."
@@ -191,7 +217,13 @@ if (-not $SkipAutostart) {
     Write-MiniSocStatus -Kind INFO -Message "Autostart wurde auf Wunsch übersprungen (-SkipAutostart)."
 }
 
-Write-MiniSocComplete -Message "Installation und lokale Tests erfolgreich."
+if ($RestrictedMode) {
+    Write-MiniSocComplete -Message "Installation im eingeschränkten Modus erfolgreich."
+    Write-MiniSocStatus -Kind WARN -Message "Einige Windows-Erkennungen sind deaktiviert. Details stehen in config\windows-sources.yaml."
+    Write-MiniSocStatus -Kind WARN -Message "Ohne Security-Kanal fehlen Windows-Login- und Security-Log-Erkennungen."
+} else {
+    Write-MiniSocComplete -Message "Installation und lokale Tests erfolgreich."
+}
 if (-not $SkipAutostart) {
     Write-MiniSocStatus -Kind OK -Message "Collector und Dashboard starten bei der nächsten Windows-Anmeldung automatisch."
 } else {

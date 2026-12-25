@@ -18,8 +18,10 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
+from collector.diagnostics import inspect_windows_channels  # noqa: E402
 from detectors.engine import load_rules  # noqa: E402
-from storage.db import get_recent_events, get_recent_findings, init_db  # noqa: E402
+from storage.backup import BackupError, backup_database, restore_database, verify_database  # noqa: E402
+from storage.db import DB_PATH, get_recent_events, get_recent_findings, init_db  # noqa: E402
 from storage.phase9 import get_generation, get_log_sources, get_recent_audit_entries  # noqa: E402
 from storage.windows_eventlog import get_sources as get_windows_eventlog_sources  # noqa: E402
 
@@ -244,10 +246,12 @@ TITLES = {
 }
 PAGES = {
     "Übersicht": ("⌂", "Lagebild", "Die wichtigsten Zahlen und die letzten Aktivitäten auf einen Blick."),
+    "Einrichtung & Diagnose": ("🧭", "Einrichtung & Diagnose", "Prüfe Datenbank, lokale Konfiguration und Leserechte deiner Logquellen."),
     "Findings / Alarme": ("⚑", "Alarmzentrale", "Was hat eine Regel erkannt – und warum könnte es wichtig sein?"),
     "Events / Log-Explorer": ("⌕", "Event-Explorer", "Einzelne Ereignisse filtern und ihre Details nachvollziehen."),
     "Detection-Regeln": ("◇", "Regelwerk", "Welche Muster das Mini-SOC aktuell sucht."),
-    "Systemstatus": ("◉", "Systemstatus", "Was vorhanden ist, was abgefragt wurde und was noch fehlt."),
+    "Systemstatus": ("◉", "Systemstatus", "Was wirklich läuft, was nur vorhanden ist und was noch fehlt."),
+    "Backup & Wiederherstellung": ("💾", "Datensicherung", "Erstelle und prüfe Backups; stelle sie nur in eine neue Datei wieder her."),
     "Einstellungen / Informationen": ("⚙", "Info & Datenschutz", "Konfiguration, Datenhaltung und Betriebsgrenzen."),
 }
 
@@ -298,6 +302,19 @@ def multiselect_filter(column, label: str, rows: list[dict], field: str) -> list
     )
     selected = column.multiselect(label, options, placeholder="Alle", key=f"filter_{field}")
     return [row for row in rows if str(row.get(field)) in selected] if selected else rows
+
+
+def reset_event_filters() -> None:
+    for key in (
+        "filter_action", "filter_host", "filter_user", "filter_src_ip",
+        "filter_source", "event_search", "event_search_raw",
+    ):
+        st.session_state.pop(key, None)
+
+
+def reset_finding_filters() -> None:
+    for key in ("filter_severity", "filter_rule_id", "finding_search", "finding_dates"):
+        st.session_state.pop(key, None)
 
 
 def selectable_table(view: list[dict], key: str) -> int | None:
@@ -466,10 +483,27 @@ def findings_page(findings: list[dict], rules_by_id: dict[str, dict]) -> None:
             if start_date <= str(row.get("detected_at", ""))[:10] <= end_date
         ]
 
+    filter_actions = st.columns([1, 4])
+    filter_actions[0].button(
+        "Filter zurücksetzen",
+        key="reset_finding_filters",
+        on_click=reset_finding_filters,
+        help="Setzt Severity, Regel, Suche und Zeitraum zurück.",
+    )
     st.caption(f"{len(rows)} von {len(findings)} geladenen Findings")
     if not rows:
         empty_state("Nichts gefunden", "Passe die Filter an oder prüfe später erneut.", "🔎")
         return
+
+    export_columns = ["rule_id", "detected_at", "severity", "description", "event_count"]
+    export_csv = pd.DataFrame(rows).reindex(columns=export_columns).to_csv(index=False).encode("utf-8-sig")
+    st.download_button(
+        "Findings als CSV exportieren",
+        data=export_csv,
+        file_name="minisoc-findings.csv",
+        mime="text/csv",
+        key="export_findings_csv",
+    )
 
     severity_rank = {key: index for index, key in enumerate(("critical", "high", "medium", "low"))}
     rows = sorted(
@@ -531,10 +565,27 @@ def events_page(events: list[dict]) -> None:
     )
     rows = filter_text(rows, query, include_raw=include_raw)
 
+    filter_actions = st.columns([1, 4])
+    filter_actions[0].button(
+        "Filter zurücksetzen",
+        key="reset_event_filters",
+        on_click=reset_event_filters,
+        help="Setzt alle Event-Filter und die Freitextsuche zurück.",
+    )
     st.caption(f"{len(rows)} von {len(events)} geladenen Events")
     if not rows:
         empty_state("Keine passenden Events", "Ändere die Filter oder entferne den Suchbegriff.", "🧩")
         return
+
+    export_columns = ["id", "timestamp", "host", "action", "user", "src_ip", "source"]
+    export_csv = pd.DataFrame(rows).reindex(columns=export_columns).to_csv(index=False).encode("utf-8-sig")
+    st.download_button(
+        "Events als CSV exportieren",
+        data=export_csv,
+        file_name="minisoc-events.csv",
+        mime="text/csv",
+        key="export_events_csv",
+    )
 
     selected = selectable_table(
         [
@@ -644,19 +695,45 @@ def status_page(
     ])
     st.caption(f"Datenbankabfrage erfolgreich · letzter Dashboard-Lauf: {loaded_at}")
     st.subheader("Komponenten im Überblick")
+    latest_collector = next(
+        (
+            item for item in audit_entries
+            if item.get("event_type") in {"poll_success", "correlation_success"}
+        ),
+        None,
+    )
+    latest_error = next(
+        (item for item in audit_entries if item.get("event_type") in {"poll_error", "correlation_error"}),
+        None,
+    )
+    if latest_collector:
+        collector_status = f"Zuletzt erfolgreich: {str(latest_collector.get('occurred_at', ''))[:19]} UTC"
+        collector_color = "#4adea0"
+        collector_detail = "Ein erfolgreicher Poll wurde im Audit-Verlauf gespeichert. Das ist kein Echtzeit-Prozessmonitor."
+    elif windows_sources:
+        collector_status = "Windows-Quellen registriert"
+        collector_color = "#fbbf5a"
+        collector_detail = "Ein Cursor ist vorhanden; daraus lässt sich nicht sicher ableiten, ob der Collector gerade läuft."
+    else:
+        collector_status = "Noch kein erfolgreicher Poll protokolliert"
+        collector_color = "#fbbf5a"
+        collector_detail = "Starte den passenden Collector und prüfe danach den Audit-Verlauf."
+    if latest_error:
+        collector_detail += f" Letzter protokollierter Fehler: {latest_error.get('event_type')}."
+
     left, right = st.columns(2)
     with left:
         _status_card("SQLite Storage", "Abfrage erfolgreich", "Events und Findings wurden aus der lokalen Datenbank gelesen.", "#4adea0")
-        _status_card("Collector", "Cursor-Dienst verfügbar", "Liest Linux-Auth-Logs mit Byte-Cursor oder Windows Security/System-Kanäle mit EventRecordID-Cursor, wenn der jeweilige Dienst gestartet ist.", "#4adea0")
-        _status_card("Normalizer", "Parser vorhanden", "Vereinheitlicht Linux-SSH-/sudo-Logs und ausgewählte Windows-Security-Events.", "#4adea0")
+        _status_card("Collector", collector_status, collector_detail, collector_color)
+        _status_card("Normalizer", "Parser vorhanden", "Vereinheitlicht konfigurierte Linux-Auth-/Syslog-Quellen und ausgewählte Windows-Ereignisse.", "#56c5f5")
     with right:
-        _status_card("Detection Engine", "Regeln geladen" if rule_count else "Regeln nicht verfügbar", "YAML-Regeln können von der Oberfläche geladen und angezeigt werden.", "#4adea0" if rule_count else "#ff6b7a")
-        _status_card("Anomalieerkennung", "Modul vorhanden", "Isolation Forest ist ein separater Scoring-Baustein und läuft noch nicht als dauerhafte Pipeline.", "#56c5f5")
+        _status_card("Detection Engine", "Regeln geladen" if rule_count else "Regeln nicht verfügbar", "YAML-Regeln sind geladen; die laufende Auswertung erfolgt durch den Collector, nicht durch das Dashboard.", "#4adea0" if rule_count else "#ff6b7a")
+        _status_card("Anomalieerkennung", "Noch nicht in der Collector-Pipeline aktiv", "Das Isolation-Forest-Modul ist vorhanden, trainiert und bewertet aber noch keine laufenden Events automatisch.", "#fbbf5a")
         telegram = telegram_delivery_enabled()
         _status_card(
             "Telegram Alerter",
             "Explizit aktiviert" if telegram else "Deaktiviert",
-            "Versand läuft nur mit Zugangsdaten und telegram_alerts: true in config/sources.yaml.",
+            "Versand benötigt Zugangsdaten und telegram_alerts: true in config/sources.yaml. Ohne beide Voraussetzungen wird nichts gesendet.",
             "#4adea0" if telegram else "#899bb0",
         )
 
@@ -728,14 +805,248 @@ def status_page(
     else:
         st.info("Noch keine Collector-Aktivitäten in der Datenbank.")
 
-    st.subheader("Was noch nicht aktiv ist")
+    st.subheader("Funktionsgrenzen – transparent angezeigt")
     pending = [
-        ("🧩", "Weitere Endpoint-Telemetrie", "Prozesse, Netzwerkverbindungen, Dateiänderungen und Dienste fehlen noch."),
-        ("🔐", "Remote-Zugriff", "Das Dashboard ist lokal und read-only; für Remote-Betrieb fehlt Zugriffsschutz."),
-        ("🗂️", "Retention und Backup", "Aufbewahrung, Bereinigung und ein geprüfter Backup-/Restore-Ablauf sind noch offen."),
+        ("🧩", "Vollständige Endpoint-Telemetrie", "Ausgewählte Prozessstarts, Dienste und optional blockierte Verbindungen sind abgedeckt. Vollständige Netzwerk-, Datei- und Autostart-Überwachung fehlt."),
+        ("🧠", "Anomalieerkennung", "Isolation Forest ist ein separates Modul; automatisches Training und Scoring im Collector sind noch nicht integriert."),
+        ("🔐", "Remote-Zugriff", "Das Dashboard ist nur für lokale Nutzung gedacht. Remote-Betrieb bleibt ohne Authentifizierung und Zugriffsschutz deaktiviert."),
+        ("🗂️", "Automatische Aufbewahrung", "Geprüfte Backups und Wiederherstellung in eine neue Datei sind verfügbar. Automatische Datenbereinigung und externe Sicherungsplanung fehlen."),
     ]
     for icon, title, description in pending:
         st.markdown(f"**{icon} {title}**  \n{description}")
+
+
+def setup_page(
+    events: list[dict],
+    findings: list[dict],
+    log_sources: list[dict],
+    windows_sources: list[dict],
+) -> None:
+    """Guided, read-only setup and source diagnostics."""
+    st.markdown(
+        '<div class="muted-note">🧭 Diese Seite prüft die lokale Einrichtung. '
+        'Die Windows-Kanalprüfung liest höchstens einen Datensatz pro aktivierter Quelle '
+        'und speichert nichts. Sie verändert weder Berechtigungen noch Collector-Cursor.</div>',
+        unsafe_allow_html=True,
+    )
+
+    database_path = ROOT / DB_PATH
+    virtual_python = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    windows_config = ROOT / "config" / "windows-sources.yaml"
+    linux_config = ROOT / "config" / "sources.yaml"
+
+    checks = [
+        {
+            "Komponente": "Lokale Datenbank",
+            "Status": "OK" if database_path.exists() else "Wird beim Start angelegt",
+            "Details": str(database_path.relative_to(ROOT)),
+        },
+        {
+            "Komponente": "Virtuelle Python-Umgebung",
+            "Status": "OK" if virtual_python.is_file() else "Nicht gefunden",
+            "Details": str(virtual_python.relative_to(ROOT)),
+        },
+    ]
+    if os.name == "nt":
+        checks.append({
+            "Komponente": "Windows-Konfiguration",
+            "Status": "OK" if windows_config.is_file() else "Fehlt",
+            "Details": str(windows_config.relative_to(ROOT)),
+        })
+    else:
+        checks.append({
+            "Komponente": "Linux-Konfiguration",
+            "Status": "OK" if linux_config.is_file() else "Nicht angelegt",
+            "Details": str(linux_config.relative_to(ROOT)),
+        })
+
+    st.subheader("Einrichtungscheck")
+    st.dataframe(checks, hide_index=True, width="stretch")
+    summary = st.columns(3)
+    summary[0].metric("Gespeicherte Events (geladen)", len(events))
+    summary[1].metric("Findings (geladen)", len(findings))
+    summary[2].metric("Registrierte Quellen", len(log_sources) + len(windows_sources))
+
+    if os.name == "nt":
+        st.subheader("Windows-Ereigniskanäle prüfen")
+        st.write(
+            "Der Check fragt jeden aktivierten Kanal direkt über Windows ab. "
+            "Er startet den Collector nicht und benötigt keine Schreibrechte."
+        )
+        run_check = st.button(
+            "Leserechte jetzt prüfen",
+            type="primary",
+            key="run_windows_channel_diagnostics",
+        )
+        if run_check or "windows_channel_diagnostics" not in st.session_state:
+            with st.spinner("Prüfe die aktivierten Windows-Kanäle ..."):
+                try:
+                    st.session_state["windows_channel_diagnostics"] = inspect_windows_channels(
+                        windows_config
+                    )
+                    st.session_state.pop("windows_channel_diagnostics_error", None)
+                except Exception as exc:
+                    st.session_state["windows_channel_diagnostics"] = []
+                    st.session_state["windows_channel_diagnostics_error"] = (
+                        f"{type(exc).__name__}: {str(exc)[:240]}"
+                    )
+
+        diagnostic_error = st.session_state.get("windows_channel_diagnostics_error")
+        if diagnostic_error:
+            st.error(
+                "Die Windows-Konfiguration konnte nicht geprüft werden. "
+                f"Details: {diagnostic_error}"
+            )
+            st.caption(
+                "Prüfe, ob config/windows-sources.yaml vorhanden ist und nur unterstützte "
+                "Kanäle (Security, System oder die optionalen PowerShell-Kanäle) enthält."
+            )
+        else:
+            results = st.session_state.get("windows_channel_diagnostics", [])
+            if results:
+                st.dataframe(
+                    [
+                        {
+                            "Kanal": item["channel"],
+                            "Status": {
+                                "ok": "Lesbar",
+                                "permission_denied": "Keine Leseberechtigung",
+                                "error": "Prüfung fehlgeschlagen",
+                            }.get(item["status"], item["status"]),
+                            "Details": item["detail"],
+                        }
+                        for item in results
+                    ],
+                    hide_index=True,
+                    width="stretch",
+                )
+                failed = [item for item in results if item["status"] != "ok"]
+                if not failed:
+                    st.success("Alle aktivierten Windows-Kanäle sind lesbar.")
+                elif any(item["status"] == "permission_denied" for item in failed):
+                    blocked = ", ".join(item["channel"] for item in failed if item["status"] == "permission_denied")
+                    st.error(f"Für diese Kanäle fehlt dem aktuellen Windows-Benutzer der Lesezugriff: {blocked}.")
+                    st.warning(
+                        "Der Installer richtet absichtlich keinen Autostart ein, solange ein "
+                        "aktivierter Kanal nicht lesbar ist. Lass nur die Leseberechtigung "
+                        "für den genannten Kanal gezielt freigeben. Das Mini-SOC ändert keine "
+                        "Windows-Sicherheitsrechte und soll nicht pauschal als Administrator laufen."
+                    )
+                    st.info(
+                        "Der Installer kann nach einer ausdrücklichen Bestätigung im "
+                        "eingeschränkten Modus fortfahren. Dabei werden nur Kanäle mit "
+                        "eindeutig verweigertem Lesezugriff deaktiviert; die vorherige "
+                        "Konfiguration wird gesichert. Ohne Security-Kanal fehlen Login- "
+                        "und Security-Log-Erkennungen. Du kannst einen Kanal später in "
+                        "config/windows-sources.yaml wieder mit enabled: true aktivieren, "
+                        "sobald der Lesezugriff funktioniert."
+                    )
+                else:
+                    st.error("Mindestens ein Kanal konnte nicht geprüft werden. Details stehen in der Tabelle.")
+            else:
+                st.info(
+                    "Es sind keine aktiven Windows-Kanäle diagnostiziert worden. "
+                    "Prüfe die lokale Windows-Konfiguration."
+                )
+    else:
+        st.subheader("Linux-Logquellen")
+        if not linux_config.is_file():
+            st.warning(
+                "Noch keine config/sources.yaml gefunden. Kopiere config/sources.example.yaml "
+                "und trage die Pfade zu deinen lokalen Auth-/Syslog-Dateien ein."
+            )
+        elif log_sources:
+            st.success(f"{len(log_sources)} Linux-Quelle(n) sind bereits in der Datenbank registriert.")
+        else:
+            st.info("Konfiguration ist vorhanden; ein erfolgreicher Collector-Poll wurde noch nicht registriert.")
+
+    st.subheader("So läuft die Einrichtung ab")
+    steps = st.columns(3)
+    steps[0].markdown("**1 · Laufzeit und Abhängigkeiten**")
+    steps[0].caption("Python, virtuelle Umgebung und Projektpakete werden lokal installiert.")
+    steps[1].markdown("**2 · Quellen und Tests**")
+    steps[1].caption("Aktivierte Logquellen werden lesend geprüft; anschließend laufen Tests und ein Collector-Probelauf.")
+    steps[2].markdown("**3 · Autostart und Dashboard**")
+    steps[2].caption("Erst nach erfolgreichen Prüfungen werden die beiden Benutzer-Aufgaben eingerichtet.")
+
+    st.subheader("Was das Mini-SOC überwacht")
+    st.write(
+        "Es verarbeitet konfigurierte Authentifizierungs- und ausgewählte Windows-Ereignisse. "
+        "Es ist kein vollständiger Virenschutz und noch kein vollständiger Endpoint-Monitor. "
+        "Es führt keine automatischen Gegenmaßnahmen aus."
+    )
+
+
+def backups_page() -> None:
+    """Create and verify backups; restores are always written to a new file."""
+    database_path = ROOT / DB_PATH
+    backups_dir = ROOT / "backups"
+    restores_dir = ROOT / "restores"
+
+    st.markdown(
+        '<div class="muted-note">💾 Backups enthalten sensible Sicherheitsereignisse. '
+        'Sie werden lokal gespeichert. Eine Wiederherstellung ersetzt niemals automatisch '
+        'die aktive Datenbank, sondern erzeugt eine separate Datei.</div>',
+        unsafe_allow_html=True,
+    )
+    st.subheader("Datenbank sichern")
+    if not database_path.is_file():
+        st.warning("Die Datenbankdatei wurde noch nicht angelegt. Starte zuerst den Collector oder das Dashboard.")
+    else:
+        if st.button("Jetzt geprüftes Backup erstellen", type="primary", key="create_database_backup"):
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            destination = backups_dir / f"soc-{stamp}.sqlite3"
+            try:
+                result = backup_database(database_path, destination)
+                st.success(
+                    f"Backup erstellt und geprüft: {destination.relative_to(ROOT)} "
+                    f"({result.size_bytes:,} Bytes, Integrität: {result.integrity})."
+                )
+            except (BackupError, OSError) as exc:
+                st.error(f"Backup fehlgeschlagen: {exc}")
+
+    st.subheader("Vorhandene Backups")
+    backups = sorted(
+        (item for item in backups_dir.glob("soc-*.sqlite3") if item.is_file()),
+        key=lambda item: item.stat().st_mtime,
+        reverse=True,
+    ) if backups_dir.is_dir() else []
+    if not backups:
+        st.info("Noch keine Sicherung vorhanden. Erstelle oben dein erstes geprüftes Backup.")
+        return
+
+    labels = [str(item.relative_to(ROOT)) for item in backups]
+    selected_label = st.selectbox("Backup auswählen", labels, key="selected_backup")
+    selected = ROOT / selected_label
+    st.caption(f"Größe: {selected.stat().st_size:,} Bytes · geändert: {datetime.fromtimestamp(selected.stat().st_mtime).astimezone().strftime('%Y-%m-%d %H:%M:%S %Z')}")
+
+    verify_col, restore_col = st.columns(2)
+    if verify_col.button("Backup erneut prüfen", key="verify_selected_backup"):
+        try:
+            result = verify_database(selected)
+            st.success(
+                f"Integrität: {result.integrity} · Schema: {result.schema_version} · "
+                f"Tabellen: {result.table_count}."
+            )
+        except (BackupError, OSError) as exc:
+            st.error(f"Backup-Prüfung fehlgeschlagen: {exc}")
+
+    if restore_col.button("In separate Datei wiederherstellen", key="restore_selected_backup"):
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        destination = restores_dir / f"soc-restored-{stamp}.sqlite3"
+        try:
+            result = restore_database(selected, destination)
+            st.success(
+                f"Wiederherstellung geprüft: {destination.relative_to(ROOT)} "
+                f"({result.size_bytes:,} Bytes). Die aktive Datenbank blieb unverändert."
+            )
+        except (BackupError, OSError) as exc:
+            st.error(f"Wiederherstellung fehlgeschlagen: {exc}")
+
+    st.caption(
+        "Backups und wiederhergestellte Kopien werden nicht automatisch gelöscht. "
+        "Bewahre sie nur so lange auf, wie du sie benötigst, und schütze den Ordner vor fremdem Zugriff."
+    )
 
 
 def telegram_delivery_enabled() -> bool:
@@ -773,10 +1084,14 @@ def info_page(rule_count: int) -> None:
 - **Rohlogs:** werden im Event-Explorer nicht standardmäßig angezeigt. Sie können sensible Benutzernamen, IP-Adressen und weitere Inhalte enthalten.
 - **Secrets:** Telegram-Token und Chat-ID werden nur auf Vorhandensein geprüft. Ihre Werte werden nicht in der Oberfläche ausgegeben.
 - **Netzwerk:** Das Dashboard ist lokal gedacht. Remote-Betrieb bleibt ohne Authentifizierung und Zugriffsschutz deaktiviert.
-- **Datenhaltung:** Events und Findings werden lokal in SQLite gespeichert. Aufbewahrung, Bereinigung und Backup-Routine müssen noch festgelegt werden.
+- **Datenhaltung:** Events und Findings werden lokal in SQLite gespeichert. Geprüfte Online-Backups und Wiederherstellungen in eine separate Datei sind im Bereich „Backup & Wiederherstellung“ verfügbar; automatische Bereinigung ist nicht enthalten.
 """
     )
-    st.info("Diese Oberfläche bietet aktuell keine editierbaren Einstellungen. Sie dient der sicheren Anzeige und Einordnung.")
+    st.info(
+        "Die Ereignis- und Finding-Daten bleiben read-only. Die Backup-Seite darf zusätzlich "
+        "eine geprüfte Kopie erstellen oder in eine neue Datei wiederherstellen; die aktive "
+        "Datenbank wird dabei nicht überschrieben."
+    )
 
 
 # Sidebar labels and the AppTest navigation key remain stable.
@@ -790,9 +1105,17 @@ st.sidebar.markdown("**Navigation**")
 page = st.sidebar.radio("Navigation", list(PAGES), key="main_navigation", label_visibility="collapsed")
 st.sidebar.divider()
 st.sidebar.markdown("**Betriebsmodus**")
-st.sidebar.markdown('<div class="soc-pill warning">● Snapshot · Read-only</div>', unsafe_allow_html=True)
-st.sidebar.caption("Lokale Ansicht · Collector läuft als separater Dienst")
+st.sidebar.markdown('<div class="soc-pill warning">● Snapshot · Event-Daten read-only</div>', unsafe_allow_html=True)
+st.sidebar.caption("Lokale Ansicht · Collector läuft als separater Prozess")
 st.sidebar.caption("Rohlogs werden standardmäßig ausgeblendet.")
+refresh_seconds = st.sidebar.selectbox(
+    "Automatische Aktualisierung",
+    [0, 10, 30, 60],
+    index=0,
+    format_func=lambda value: "Aus" if value == 0 else f"Alle {value} Sekunden",
+    key="dashboard_refresh_interval",
+)
+st.sidebar.caption("Aktualisiert nur die Anzeige – startet keinen Collector.")
 
 icon, headline, description = PAGES[page]
 st.markdown(
@@ -814,54 +1137,64 @@ with header_right:
     if st.button("↻ Neu laden", type="primary", use_container_width=True, help="Führt die lokalen Datenbankabfragen erneut aus."):
         st.rerun()
 
-try:
-    init_db()
-    events = get_recent_events(MAX_EVENTS)
-    findings = get_recent_findings(MAX_FINDINGS)
-except Exception as exc:
-    st.error(
-        f"Datenbank konnte nicht geladen werden ({type(exc).__name__}). "
-        "Prüfe den lokalen data/-Ordner."
+@st.fragment(run_every=refresh_seconds or None)
+def render_dashboard_content() -> None:
+    try:
+        init_db()
+        events = get_recent_events(MAX_EVENTS)
+        findings = get_recent_findings(MAX_FINDINGS)
+    except Exception as exc:
+        st.error(
+            f"Datenbank konnte nicht geladen werden ({type(exc).__name__}). "
+            "Prüfe den lokalen data/-Ordner."
+        )
+        st.stop()
+
+    try:
+        rules_cache = load_rules(SRC / "detectors" / "rules.yaml")
+        rules_by_id = {rule["id"]: rule for rule in rules_cache}
+    except Exception as exc:
+        rules_cache = []
+        rules_by_id = {}
+        st.warning(
+            f"Detection-Regeln konnten nicht geladen werden ({type(exc).__name__}). "
+            "Die übrigen Dashboard-Daten bleiben verfügbar."
+        )
+
+    loaded_at = datetime.now().astimezone().strftime("%H:%M:%S %Z")
+    try:
+        log_sources = get_log_sources()
+        windows_sources = get_windows_eventlog_sources()
+        audit_entries = get_recent_audit_entries(100)
+    except Exception as exc:
+        log_sources = []
+        windows_sources = []
+        audit_entries = []
+        st.warning(f"Collector-Status konnte nicht geladen werden ({type(exc).__name__}).")
+
+    st.caption(f"Lokale Datenbank · zuletzt aktualisiert: {loaded_at}")
+    if page == "Übersicht":
+        overview_page(events, findings)
+    elif page == "Einrichtung & Diagnose":
+        setup_page(events, findings, log_sources, windows_sources)
+    elif page == "Findings / Alarme":
+        findings_page(findings, rules_by_id)
+    elif page == "Events / Log-Explorer":
+        events_page(events)
+    elif page == "Detection-Regeln":
+        rules_page(rules_cache)
+    elif page == "Systemstatus":
+        status_page(loaded_at, events, findings, len(rules_cache), log_sources, audit_entries, windows_sources)
+    elif page == "Backup & Wiederherstellung":
+        backups_page()
+    else:
+        info_page(len(rules_cache))
+
+    st.divider()
+    st.caption(
+        "Mini-SOC · Lokaler Sicherheitsprototyp mit begrenzter Endpoint-Abdeckung. "
+        "Findings sind Hinweise zur Prüfung, keine automatischen Urteile."
     )
-    st.stop()
 
-try:
-    rules_cache = load_rules(SRC / "detectors" / "rules.yaml")
-    rules_by_id = {rule["id"]: rule for rule in rules_cache}
-except Exception as exc:
-    rules_cache = []
-    rules_by_id = {}
-    st.warning(
-        f"Detection-Regeln konnten nicht geladen werden ({type(exc).__name__}). "
-        "Die übrigen Dashboard-Daten bleiben verfügbar."
-    )
 
-loaded_at = datetime.now().astimezone().strftime("%H:%M:%S %Z")
-try:
-    log_sources = get_log_sources()
-    windows_sources = get_windows_eventlog_sources()
-    audit_entries = get_recent_audit_entries(100)
-except Exception as exc:
-    log_sources = []
-    windows_sources = []
-    audit_entries = []
-    st.warning(f"Collector-Status konnte nicht geladen werden ({type(exc).__name__}).")
-
-if page == "Übersicht":
-    overview_page(events, findings)
-elif page == "Findings / Alarme":
-    findings_page(findings, rules_by_id)
-elif page == "Events / Log-Explorer":
-    events_page(events)
-elif page == "Detection-Regeln":
-    rules_page(rules_cache)
-elif page == "Systemstatus":
-    status_page(loaded_at, events, findings, len(rules_cache), log_sources, audit_entries, windows_sources)
-else:
-    info_page(len(rules_cache))
-
-st.divider()
-st.caption(
-    "Mini-SOC · Ein lokaler Lern- und Überwachungsprototyp. "
-    "Findings sind Hinweise zur Prüfung, keine automatischen Urteile."
-)
+render_dashboard_content()

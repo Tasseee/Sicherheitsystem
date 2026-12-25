@@ -40,6 +40,9 @@ Der produktive Datenpfad verarbeitet konfigurierte Linux-Auth-/Syslog-Dateien un
 - Findings werden über Occurrence-Key und Evidence-Fingerprint idempotent gespeichert. Geänderte Evidenz ersetzt die vollständigen Evidence-Links in einer SQLite-Transaktion.
 - Ressourcenlimits gelten fail-closed über Event-Menge, Kandidaten und Evidence-Links. Ein Limitfehler führt nicht zu Teil-Findings.
 - Der Demo-Modus wurde aus dem Dashboard entfernt. Die Oberfläche zeigt echte gespeicherte Events, Findings und Collector-Auditdaten; sie erzeugt keine erfundenen Beispielereignisse.
+- Das Dashboard hat zusätzlich eine geführte Einrichtungs-/Diagnoseseite. Windows-Kanäle werden dort einzeln, read-only und ohne Cursor- oder Datenbankänderungen geprüft; fehlende Berechtigungen werden kanalgenau ausgewiesen.
+- Die Oberfläche kann Events und Findings als CSV exportieren (ohne Rohlog-Feld), die Anzeige optional automatisch aktualisieren und geprüfte SQLite-Backups erstellen. Wiederherstellungen gehen ausschließlich in eine neue Datei; die aktive Datenbank wird nicht überschrieben.
+- Die Statusseite unterscheidet nun explizit zwischen vorhandenen Modulen und nachweislich protokolliertem Collector-Betrieb. Isolation Forest wird weiterhin nicht als aktive Pipeline ausgegeben.
 - **CI für den aktuellen PR-Head `c0e1f8c118639f9abd7e8e7d06676afff6316a4a`: 170 Tests auf Python 3.11, 3.12 und 3.13 erfolgreich; compileall und Streamlit-Smoke-Test aller sechs Seiten ebenfalls erfolgreich.** Neuere Änderungen können eine neue CI-Abnahme erfordern.
 - GitHub Actions führt pytest, compileall und Streamlit-AppTest für die sechs Dashboard-Seiten in der Python-Matrix aus.
 
@@ -51,7 +54,7 @@ Der produktive Datenpfad verarbeitet konfigurierte Linux-Auth-/Syslog-Dateien un
 4. **SQLite-Parallelität:** Der MVP erwartet einen aktiven Ingestion-Worker pro `source_id`. Cursor-CAS und `BEGIN IMMEDIATE` verhindern partielle/konkurrierende Cursor-Commits; es gibt aber keinen globalen verteilten Worker-Lease-Manager.
 5. **Alert-Outbox:** Telegram ist explizit opt-in und best-effort. Ohne persistente Outbox gibt es keine Exactly-once-Zustellung und bei einem Prozessabbruch zwischen DB-Commit und Versand kann eine Benachrichtigung verloren gehen.
 6. **Dashboard-Zugriff:** Das Dashboard ist lokal und read-only. Remote-Betrieb bleibt bis zur Authentifizierung und Zugriffsbeschränkung ausdrücklich gesperrt.
-7. **Datenaufbewahrung und Backup:** Automatische Retention/Bereinigung ist weiterhin nicht implementiert. `scripts/manage_db.py` bietet SQLite-Online-Backup, Integritätsprüfung und nicht-destruktive Wiederherstellung in einen neuen Zielpfad. Regelmäßige, externe Off-Host-Sicherung und ein geplanter Wiederanlauf bleiben Aufgabe des Betreibers.
+7. **Datenaufbewahrung und Backup:** Automatische Retention/Bereinigung ist weiterhin nicht implementiert. `scripts/manage_db.py` und das Dashboard bieten SQLite-Online-Backup, Integritätsprüfung und nicht-destruktive Wiederherstellung in einen neuen Zielpfad. Regelmäßige, externe Off-Host-Sicherung und ein geplanter Wiederanlauf bleiben Aufgabe des Betreibers.
 8. **Anomalieerkennung:** Isolation Forest ist als Modul vorhanden, wird aber noch nicht vom Poll-Dienst trainiert oder gescort. Eine spätere Integration braucht eine echte Baseline- und Coverage-Strategie, statt leere Zeitfenster zu erfinden.
 
 ## PC-weite Überwachung – geplante Erweiterung
