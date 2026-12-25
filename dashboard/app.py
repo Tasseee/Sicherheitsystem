@@ -21,6 +21,7 @@ if str(SRC) not in sys.path:
 from detectors.engine import load_rules  # noqa: E402
 from storage.db import get_recent_events, get_recent_findings, init_db  # noqa: E402
 from storage.phase9 import get_generation, get_log_sources, get_recent_audit_entries  # noqa: E402
+from storage.windows_eventlog import get_sources as get_windows_eventlog_sources  # noqa: E402
 
 MAX_EVENTS = 500
 MAX_FINDINGS = 200
@@ -603,6 +604,7 @@ def status_page(
     rule_count: int,
     log_sources: list[dict],
     audit_entries: list[dict],
+    windows_sources: list[dict],
 ) -> None:
     st.markdown(
         '<div class="muted-note">🩺 Diese Seite zeigt, was in diesem Dashboard-Lauf '
@@ -620,8 +622,8 @@ def status_page(
     left, right = st.columns(2)
     with left:
         _status_card("SQLite Storage", "Abfrage erfolgreich", "Events und Findings wurden aus der lokalen Datenbank gelesen.", "#4adea0")
-        _status_card("Collector", "Cursor-Dienst verfügbar", "Liest vollständige Logzeilen mit persistentem Byte-Cursor, Replay-Schutz und Rotationserkennung, wenn der Dienst gestartet ist.", "#4adea0")
-        _status_card("Normalizer", "Parser vorhanden", "Vereinheitlicht bekannte SSH-, sudo- und useradd-Logzeilen.", "#4adea0")
+        _status_card("Collector", "Cursor-Dienst verfügbar", "Liest Linux-Auth-Logs mit Byte-Cursor oder Windows Security/System-Kanäle mit EventRecordID-Cursor, wenn der jeweilige Dienst gestartet ist.", "#4adea0")
+        _status_card("Normalizer", "Parser vorhanden", "Vereinheitlicht Linux-SSH-/sudo-Logs und ausgewählte Windows-Security-Events.", "#4adea0")
     with right:
         _status_card("Detection Engine", "Regeln geladen" if rule_count else "Regeln nicht verfügbar", "YAML-Regeln können von der Oberfläche geladen und angezeigt werden.", "#4adea0" if rule_count else "#ff6b7a")
         _status_card("Anomalieerkennung", "Modul vorhanden", "Isolation Forest ist ein separater Scoring-Baustein und läuft noch nicht als dauerhafte Pipeline.", "#56c5f5")
@@ -633,13 +635,13 @@ def status_page(
             "#4adea0" if telegram else "#899bb0",
         )
 
-    st.subheader("Konfigurierte Logquellen")
-    if not log_sources:
+    st.subheader("Konfigurierte Linux-Logquellen")
+    if not log_sources and not windows_sources:
         st.warning(
-            "Noch keine Logquelle registriert. Lege config/sources.yaml anhand "
-            "von config/sources.example.yaml an und starte den Collector-Dienst."
+            "Noch keine Logquelle registriert. Lege die Linux- oder Windows-Quellkonfiguration "
+            "an und starte den passenden Collector-Dienst."
         )
-    else:
+    elif log_sources:
         latest_by_source = {}
         for audit in audit_entries:
             source_id = audit.get("source_id")
@@ -662,6 +664,27 @@ def status_page(
             })
         st.dataframe(source_rows, hide_index=True, width="stretch")
 
+    st.subheader("Konfigurierte Windows Event Log Quellen")
+    if windows_sources:
+        st.dataframe(
+            [
+                {
+                    "Quelle": source["source_id"],
+                    "Kanal": source["channel"],
+                    "Initialisiert": "Ja" if source["initialized"] else "Noch nicht",
+                    "Letzte Record-ID": source["last_record_id"],
+                    "Cursor-Version": source["cursor_version"],
+                    "Generation": source["generation_id"][:8],
+                    "Aktualisiert (UTC)": str(source["updated_at"])[:19],
+                }
+                for source in windows_sources
+            ],
+            hide_index=True,
+            width="stretch",
+        )
+    else:
+        st.info("Noch keine Windows Event Log Quelle registriert.")
+
     st.subheader("Letzte Collector-Aktivitäten")
     if audit_entries:
         st.dataframe(
@@ -682,8 +705,7 @@ def status_page(
 
     st.subheader("Was noch nicht aktiv ist")
     pending = [
-        ("🧩", "PC-weite Telemetrie", "Prozesse, Netzwerkverbindungen und Dateiänderungen fehlen noch."),
-        ("🪟", "Windows Event Log", "Die aktuelle Cursor-Pipeline verarbeitet Linux-/Syslog-Auth-Dateien."),
+        ("🧩", "Weitere Endpoint-Telemetrie", "Prozesse, Netzwerkverbindungen, Dateiänderungen und Dienste fehlen noch."),
         ("🔐", "Remote-Zugriff", "Das Dashboard ist lokal und read-only; für Remote-Betrieb fehlt Zugriffsschutz."),
         ("🗂️", "Retention und Backup", "Aufbewahrung, Bereinigung und ein geprüfter Backup-/Restore-Ablauf sind noch offen."),
     ]
@@ -792,9 +814,11 @@ except Exception as exc:
 loaded_at = datetime.now().astimezone().strftime("%H:%M:%S %Z")
 try:
     log_sources = get_log_sources()
+    windows_sources = get_windows_eventlog_sources()
     audit_entries = get_recent_audit_entries(100)
 except Exception as exc:
     log_sources = []
+    windows_sources = []
     audit_entries = []
     st.warning(f"Collector-Status konnte nicht geladen werden ({type(exc).__name__}).")
 
@@ -807,7 +831,7 @@ elif page == "Events / Log-Explorer":
 elif page == "Detection-Regeln":
     rules_page(rules_cache)
 elif page == "Systemstatus":
-    status_page(loaded_at, events, findings, len(rules_cache), log_sources, audit_entries)
+    status_page(loaded_at, events, findings, len(rules_cache), log_sources, audit_entries, windows_sources)
 else:
     info_page(len(rules_cache))
 

@@ -53,7 +53,7 @@ Dokumentation: docs/SETUP.md, docs/ARCHITECTURE.md, docs/CONTRACTS.md, docs/ROAD
 
 ## Eingebaute Detection-Regeln
 
-Die aktuelle YAML-Regeldatei enthält zehn validierte Regeln:
+Die aktuelle YAML-Regeldatei enthält zehn Linux- und drei Windows-Regeln:
 
 | Regel | Erkennung | Standardfenster / Schwelle |
 |---|---|---|
@@ -87,3 +87,18 @@ python scripts/manage_db.py restore backups/soc-<zeitstempel>.sqlite3 --target d
 ~~~
 
 Die Wiederherstellung erstellt absichtlich nur eine geprüfte Kopie an einem neuen Zielpfad. Sie ersetzt nicht automatisch die aktive Datenbank. Backups enthalten sensible Authentifizierungs- und Kontometadaten: Das Verzeichnis `backups/` ist deshalb von Git ausgeschlossen und sollte zusätzlich durch passende Dateisystemrechte und eine getrennte, geschützte Sicherung geschützt werden. Automatische Zeitplanung, Aufbewahrung und Off-Host-Backups sind nicht enthalten.
+
+
+## Windows Event Log Collector (erste Phase-10-Stufe)
+
+In PowerShell:
+
+~~~powershell
+Copy-Item config/windows-sources.example.yaml config/windows-sources.yaml
+python scripts/run_windows_collector.py --config config/windows-sources.yaml --once
+python scripts/run_windows_collector.py --config config/windows-sources.yaml
+~~~
+
+Das liest die Windows-Kanäle `Security` und `System`. Der erste MVP normalisiert 4624/4625 (Anmeldungen) und 4720 (neue Konten) aus `Security`; Log-Clear-Events sind als `unknown` sichtbar. Der erste Start liest maximal die neuesten `max_batch_records` pro Kanal; nachfolgende Polls verwenden einen persistenten Record-ID-Cursor. Das Dashboard läuft separat mit `streamlit run dashboard/app.py`.
+
+Der Zugriff auf den Security-Kanal kann besondere Leserechte erfordern. Die Einrichtung ist noch kein vollständiger Endpoint-Monitor: Prozess-, Netzwerk- und Datei-Telemetrie fehlen. Auf dem echten Ziel-PC muss der Collector noch separat validiert werden.

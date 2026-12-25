@@ -234,10 +234,13 @@ def _findings_for(rule_id, events):
     return [finding for finding in evaluate(events, _rules()) if finding.rule_id == rule_id]
 
 
-def test_builtin_ruleset_contains_ten_rules():
+def test_builtin_ruleset_contains_linux_and_windows_rules():
     rules = _rules()
-    assert len(rules) == 10
-    assert len({rule["id"] for rule in rules}) == 10
+    assert len(rules) == 13
+    assert len({rule["id"] for rule in rules}) == 13
+    assert sum(rule["id"].startswith("windows_") for rule in rules) == 3
+    assert all(rule["match"].get("source") == "ssh" for rule in rules if not rule["id"].startswith("windows_"))
+    assert all(rule["match"].get("source") == "windows_security" for rule in rules if rule["id"].startswith("windows_"))
 
 
 def test_password_spray_detects_many_users_from_one_source():
@@ -465,3 +468,28 @@ def test_missing_username_skips_account_group_but_keeps_baseline(missing_user):
     assert not any(f.rule_id == "repeated_failures_same_account" for f in findings)
     baseline = [f for f in findings if f.rule_id == "single_failed_login"]
     assert len(baseline) == 6
+
+
+def test_linux_ssh_rules_do_not_match_windows_security_events():
+    events = [
+        Event(
+            id=str(uuid4()),
+            timestamp=(BASE + timedelta(seconds=index)).isoformat(),
+            source="windows_security",
+            host="PC-01",
+            action="login_failed",
+            raw="Windows failed logon",
+            user="alice",
+            src_ip="203.0.113.12",
+        )
+        for index in range(10)
+    ]
+    rule_ids = {finding.rule_id for finding in evaluate(events, _rules())}
+    assert not any(rule_id in {
+        "ssh_bruteforce",
+        "distributed_ssh_failures",
+        "password_spray_from_source",
+        "repeated_failures_same_account",
+        "single_failed_login",
+    } for rule_id in rule_ids)
+    assert "windows_failed_logons_by_source_ip" in rule_ids

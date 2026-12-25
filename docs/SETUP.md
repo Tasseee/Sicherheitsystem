@@ -77,7 +77,7 @@ Das Dashboard ist aktuell eine lokale read-only Ansicht. Vor Remote-Betrieb muss
 
 ## Echter Collector-Dienst (Phase 9)
 
-Der persistente Collector verarbeitet derzeit Linux-Auth-/Syslog-Dateien. Er liest vollständige Zeilen binär, speichert Byte-Offsets und Dateigenerationen in SQLite und kann nach Neustarts fortsetzen. Er überwacht noch keine Prozesse, Netzwerkverbindungen oder Windows Event Logs.
+Der Linux-Collector verarbeitet Auth-/Syslog-Dateien. Er liest vollständige Zeilen binär, speichert Byte-Offsets und Dateigenerationen in SQLite und kann nach Neustarts fortsetzen. Der separate Windows-Collector ist im folgenden Abschnitt beschrieben.
 
 Konfiguration anlegen:
 
@@ -131,3 +131,38 @@ python scripts/manage_db.py restore backups/soc-<zeitstempel>.sqlite3 --target d
 Ohne `--output` legt `backup` ein zeitgestempeltes Backup unter `backups/` ab. `verify` kontrolliert SQLite-Integrität, Fremdschlüssel und die Kern-Tabellen. `restore` prüft das Backup erneut und erstellt eine konsistente Kopie ausschließlich an einem neuen, noch nicht existierenden Zielpfad. Bestehende Datenbankdateien werden nie überschrieben.
 
 Die Wiederherstellung aktiviert die Kopie nicht automatisch. Vor einer späteren manuellen Umstellung müssen Collector und Dashboard beendet und der gewünschte Datenbankwechsel bewusst geplant werden. Backups enthalten sensible Sicherheitsereignisse und müssen entsprechend geschützt werden. Automatische Retention, Backup-Zeitplanung und eine externe Off-Host-Kopie sind weiterhin nicht implementiert.
+
+
+## Windows Event Log Collector (erste Phase-10-Stufe)
+
+Der Windows-Collector liest die lokalen Kanäle `Security` und `System` mit dem Windows-Bordmittel `wevtutil.exe`. Die erste Normalisierung umfasst Security Event IDs 4624 (Anmeldung erfolgreich), 4625 (Anmeldung fehlgeschlagen) und 4720 (Benutzerkonto angelegt). Security-Log-Clear (1102) und System-Log-Clear (104) bleiben als `unknown`-Events sichtbar. Andere Event IDs werden vom ersten MVP übersprungen, der Record-ID-Cursor wird trotzdem fortgeschrieben.
+
+Konfiguration in PowerShell anlegen:
+
+~~~powershell
+Copy-Item config/windows-sources.example.yaml config/windows-sources.yaml
+~~~
+
+Ein einzelner Testlauf:
+
+~~~powershell
+python scripts/run_windows_collector.py --config config/windows-sources.yaml --once
+~~~
+
+Dauerbetrieb:
+
+~~~powershell
+python scripts/run_windows_collector.py --config config/windows-sources.yaml
+~~~
+
+Danach das Dashboard separat starten:
+
+~~~powershell
+streamlit run dashboard/app.py
+~~~
+
+Der Collector nutzt einen persistenten Record-ID-Cursor pro Kanal. Beim ersten Start werden höchstens die neuesten konfigurierten `max_batch_records` gelesen; ältere Historie wird nicht vollständig nachgeladen. Später werden nur neuere Record IDs abgefragt. Wenn die erste noch verfügbare Record ID eine Lücke zum gespeicherten Cursor zeigt, wird eine Aufbewahrungslücke protokolliert. Ein beobachteter Rücksprung der Record ID startet eine neue Generation. Ein Log-Clear, bei dem sich die Record-ID nicht erkennbar zurücksetzt, kann mit dieser Cursor-Methode allein nicht in jedem Fall erkannt werden.
+
+**Berechtigungen:** Der Windows-Benutzer muss die konfigurierten Kanäle lesen dürfen. Insbesondere der Kanal `Security` kann strengere lokale Berechtigungen verlangen. Falls ein Zugriff verweigert wird, den Collector nicht pauschal als Administrator betreiben; zuerst die Leseberechtigung für den benötigten Kanal prüfen. Ein fehlgeschlagener Kanalpoll verschiebt die Detection des gesamten Poll-Zyklus.
+
+Dieser MVP überwacht noch keine Prozessstarts, Netzwerkverbindungen, Dateiänderungen, Dienste oder geplanten Aufgaben. Auf dem echten Ziel-PC wurde er noch nicht ausgeführt.

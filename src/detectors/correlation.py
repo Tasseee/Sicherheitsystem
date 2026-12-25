@@ -331,10 +331,10 @@ def correlate_events(
     for item in prepared:
         if not item.host_key:
             continue
-        if item.event.action in {"login_failed", "login_success"}:
+        if item.event.source == "ssh" and item.event.action in {"login_failed", "login_success"}:
             if item.user_key:
                 groups_a[(item.host_key, item.user_key)].append(item)
-        if item.event.action in {"sudo_command", "user_added"}:
+        if item.event.source == "ssh" and item.event.action in {"sudo_command", "user_added"}:
             groups_b[item.host_key].append(item)
 
     candidates: list[FindingCandidate] = []
