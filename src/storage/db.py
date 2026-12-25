@@ -11,7 +11,7 @@ from typing import Iterator
 from uuid import uuid4
 
 from normalizer.schema import Event, Finding
-from .models import (\n    PHASE9_SCHEMA_STATEMENTS, SCHEMA_STATEMENTS,\n    WINDOWS_EVENTLOG_SCHEMA_STATEMENTS,\n)
+from .models import PHASE9_SCHEMA_STATEMENTS, SCHEMA_STATEMENTS, WINDOWS_EVENTLOG_SCHEMA_STATEMENTS
 
 logger = logging.getLogger(__name__)
 DB_PATH = "data/soc.db"
