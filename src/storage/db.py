@@ -82,7 +82,7 @@ def _migrate_v0_to_v1(connection: sqlite3.Connection) -> None:
     )
     for statement in PHASE9_SCHEMA_STATEMENTS:
         connection.execute(statement)
-    connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    connection.execute("PRAGMA user_version = 1")
 
 
 def _migrate_v1_to_v2(connection: sqlite3.Connection) -> None:
@@ -93,7 +93,7 @@ def _migrate_v1_to_v2(connection: sqlite3.Connection) -> None:
 
 
 def init_db() -> None:
-    """Erstellt Legacy-Tabellen und führt Schema-Version 0→1 atomar aus."""
+    """Erstellt Basistabellen und migriert Schema-Versionen atomar bis zur aktuellen Version."""
     with _get_conn() as connection:
         connection.execute("PRAGMA journal_mode=WAL")
         with connection:
