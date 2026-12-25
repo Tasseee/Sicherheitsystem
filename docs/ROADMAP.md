@@ -9,7 +9,7 @@
 | 4 | Events und Findings speichern | SQLite-Schema, Inserts, begrenzte Recent-Abfragen und Storage-Tests | Bauarbeiter Core | 🟢 Abgeschlossen |
 | 5 | Regeln auswerten | YAML-Regeln und Detector-Engine mit Zeitfenster-/Gruppierungstests | Bauarbeiter Features | 🟢 Abgeschlossen |
 | 6 | Findings melden | Telegram-Formatter, optionale Bot-Zustellung und Tests | Bauarbeiter Features | 🟢 Abgeschlossen |
-| 7 | Detection-Regeln ausbauen | Mindestens 10 validierte YAML-Regeln einschließlich verteilter Authentifizierungsversuche | Bauleiter | 🟡 In Arbeit |
+| 7 | Detection-Regeln ausbauen | Zehn validierte YAML-Regeln einschließlich verteilter Authentifizierungsversuche, Account-Anlage und sudo-Bursts | Bauleiter | 🟢 Abgeschlossen |
 | 8 | Anomalie-Erkennung | Optionale Isolation-Forest-Auswertung mit erklärbaren Merkmalen und Tests | DS-B | ⚪ Geplant |
 | 9 | Zeitliche Korrelation | Zusammenhänge zwischen Login-, sudo-, Benutzer- und Systemereignissen | DS-A | ⚪ Geplant |
 
@@ -46,3 +46,10 @@ Die 65.536-Zeichen-Grenze wird jetzt bereits beim Dateilesen durchgesetzt. Parse
 - distributed_ssh_failures ist als vierte Regel implementiert: mindestens 6 fehlgeschlagene Logins gegen denselben Benutzernamen, von mindestens 3 Quell-IPs, innerhalb 300 Sekunden.
 - Phase 7 bleibt in Arbeit (aktuell 4 eingebaute Regeln; Ziel mindestens 10). Phase 8 (Isolation Forest) und Phase 9 (zeitliche Korrelation) sind geplant.
 - Der durchgängige Pipeline-Betrieb (Scheduler/Worker, persistente Deduplizierung, Alert-Outbox und abgesicherter Dashboard-Zugriff) bleibt als Integrationsarbeit offen.
+
+
+## Phase 7 – Regelpaket abgeschlossen
+
+Die eingebaute Regeldatei enthält jetzt zehn validierte Regeln: ssh_bruteforce, distributed_ssh_failures, password_spray_from_source, repeated_failures_same_account, multiple_user_accounts_created, user_account_created, sudo_command_burst, repeated_external_root_logins, root_login_external und single_failed_login.
+
+Die sechs neuen Regeln wurden mit positiven und negativen Regressionstests abgedeckt. Die Engine unterstützt dafür bereits distinct_by/min_distinct und suppress_if_matched_by. Phase 8 (Isolation Forest) und Phase 9 (zeitliche Korrelation) bleiben geplant. Der produktive Dauerbetrieb ist wegen fehlendem Scheduler, Collector-Tailing und persistenter Alert-Deduplizierung weiterhin nicht abgenommen.

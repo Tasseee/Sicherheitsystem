@@ -70,3 +70,16 @@ Der Collector setzt dieselbe zentrale MAX_LOG_LINE_LENGTH-Konstante wie der Norm
 **Konsequenzen:** Die Regelmenge kann ohne Engine-Änderung erweitert werden. Fehlende src_ip-Werte werden weiterhin nicht als gemeinsame Gruppe gezählt. Zeitstempel, die nicht ISO-8601 mit Offset sind, führen nicht zum Abbruch der gesamten Auswertung, sondern werden mit Warnung übersprungen. Deduplizierung gilt nur innerhalb eines Aufrufs; persistente Idempotenz bleibt eine spätere Scheduler-/Storage-Aufgabe. Die Schwellenwerte sind ein vorsichtiger Startpunkt und müssen mit synthetischen Testdaten und später realitätsnahen, anonymisierten Testdaten überprüft werden.
 
 **Alternativen:** Weiterhin feste IDs (verhindert Erweiterung), bloße Schwellenanhebung der Einzel-IP-Regel (erkennt verteilte Quellen nicht), oder ein separates Correlation-Modul (größerer Umbau und zusätzliche Laufzeitkomplexität).
+
+
+## ADR-007: Zehn defensive Basisregeln für Phase 7
+
+**Status:** Angenommen
+
+**Kontext:** Die ursprünglichen vier Regeln deckten vor allem Login-Fehler und externe Root-Logins ab. Neue Benutzerkonten, sudo-Aktivität und mehrere verwandte Login-Muster brauchten eigene Detection-Regeln, ohne das Event-Schema zu erweitern.
+
+**Entscheidung:** Sechs YAML-Regeln ergänzen den Bestand auf zehn: Passwort-Spraying von einer Quelle, wiederholte Fehler gegen dasselbe Konto, mehrere Benutzeranlagen auf einem Host, einzelne Benutzeranlage, sudo-Aktions-Burst und wiederholte externe Root-Logins. Wo ein höher priorisiertes Sammel-Finding dieselben Events enthält, unterdrückt die nachfolgende Einzel-/Baseline-Regel ihre redundante Meldung.
+
+**Konsequenzen:** Die Erkennung nutzt nur die vorhandenen Actions und Event-Felder. Die sudo-Regel erkennt Häufigkeit, nicht den Inhalt eines Befehls, weil der bestehende Event-Vertrag kein normalisiertes command-Feld enthält. Schwellenwerte sind Startwerte und müssen im jeweiligen Heimnetz beobachtet und angepasst werden. Die Regeln arbeiten auf dem jeweils übergebenen Batch; ein permanenter Scheduler und dauerhafte Deduplizierung fehlen weiterhin.
+
+**Alternativen:** Das Event-Schema um Kommando-/Prozessdetails erweitern (separates Contract-/Migrationsthema), ausschließlich Einzelereignisse melden (mehr Alarmrauschen) oder einen externen SIEM-Regelsatz verwenden (größere Abhängigkeit).

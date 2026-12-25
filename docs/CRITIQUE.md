@@ -110,3 +110,8 @@ Die Größenbegrenzung liegt jetzt auch vor dem Parser im Collector. Eine sehr l
 - Überlappende Trefferfenster werden im selben Auswertungslauf je Gruppe zu einem Finding zusammengeführt.
 - Verteilte Fehlversuche werden gegen einen gemeinsamen Benutzernamen über verschiedene Quell-IPs korreliert (6 Events / 3 IPs / 300 Sekunden).
 - Persistente Deduplizierung über Prozessläufe ist bewusst noch offen; ebenso Low-and-Slow über Zeiträume jenseits des aktuellen Fensters.
+
+
+## Phase 7 – Grenzen der zehn Regeln
+
+Das aktuelle Regelpaket deckt Authentifizierungs- und einige Konto-/sudo-Ereignisse ab. Es ist kein vollständiger Endpunkt-Schutz: Prozessstarts, Netzwerkverbindungen, Dateiänderungen, Dienste und Betriebssystem-Audit-Events liefern noch keine kanonischen Events. Die sudo-Burst-Regel misst lediglich Aktionshäufigkeit und kann nicht beurteilen, ob ein konkreter Befehl gefährlich war. Schwellen sind Startwerte, keine universellen Regeln. Nächste Schritte: echte Betriebssystem-Collector, zusätzliche Contract-Felder nur mit Migration/Tests, danach persistente Eventfenster und Idempotenz.

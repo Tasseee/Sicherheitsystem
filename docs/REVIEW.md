@@ -1,6 +1,6 @@
 # Mini-SOC – Integrations- und Code-Review
 
-Stand: Phase-E Detector-Erweiterung. GitHub Actions hat pytest und compileall auf Python 3.11, 3.12 und 3.13 erfolgreich abgeschlossen (Commit b072674).
+Stand: Phase-7-Regelpaket mit zehn integrierten Regeln. Die Detector-Änderung wird über Regressionstests und GitHub Actions auf Python 3.11, 3.12 und 3.13 abgenommen.
 
 ## Collector – src/collector/auth_log.py
 
@@ -74,18 +74,18 @@ Stand: Phase-E Detector-Erweiterung. GitHub Actions hat pytest und compileall au
 ## Detectors – src/detectors/
 
 ### 🚨 BLOCKER
-- Keine Blocker in den vier eingebauten Regeln und dem aktuellen automatisierten Testumfang festgestellt.
+- Keine Blocker in den zehn eingebauten Regeln und dem aktuellen automatisierten Testumfang festgestellt.
 
 ### ⚠️ WARNUNG
 - Regel-IDs sind jetzt erweiterbar und müssen nur eindeutig sein; das Regelschema wird feldweise validiert.
 - Findings können über mehrere evaluate-Aufrufe erneut entstehen; persistente Deduplizierung fehlt weiterhin.
-- Innerhalb eines evaluate-Aufrufs werden Baseline-Events unterdrückt, wenn sie bereits in einem Brute-Force-/Distributed-Finding enthalten sind.
+- Innerhalb eines evaluate-Aufrufs werden niedrig priorisierte Findings unterdrückt, wenn die zugehörigen Events bereits in höher priorisierten Brute-Force-, Distributed-, Password-Spray-, Account- oder Root-Login-Findings enthalten sind.
 - detected_at stammt von der aktuellen Systemuhr.
 - Ein Scheduler oder Event-Worker ist nicht vorhanden; die neue Distributed-Regel wertet nur den jeweils übergebenen Batch aus.
 
 ### 💡 VORSCHLAG
 - Idempotenzschlüssel für Regel und Eventfenster definieren.
-- Überlappende Baseline- und Brute-Force-Findings fachlich priorisieren.
+- Deduplizierung über mehrere evaluate-Aufrufe persistent implementieren.
 
 ### ✅ WAS GUT IST
 - YAML wird mit safe_load geladen und fachlich validiert.
@@ -174,4 +174,13 @@ Nach den zusätzlichen Szenarien 11 und 12 umfasst die lokal ausgeführte Regres
 - suppress_if_matched_by reduziert redundante Low-Baseline-Findings für Events, die bereits von einer früheren Regel abgedeckt wurden.
 - Ungültige Event-Zeitstempel werden mit einer gekürzten ID protokolliert und übersprungen, statt die gesamte Auswertung abzubrechen.
 - Die Deduplizierung ist in-memory und gilt nur pro evaluate-Aufruf. Wiederholte Prozessläufe können weiterhin identische Findings erzeugen; dafür braucht es später einen persistierten Idempotenzschlüssel.
-- Der aktuelle Bestand umfasst vier eingebaute Regeln; das Roadmap-Ziel von mindestens zehn Regeln ist noch nicht erreicht.
+- Der Bestand umfasst zehn eingebaute Regeln. Weitere Prozess-, Datei- und Netzwerkregeln benötigen zusätzliche Collector-Quellen und sind nicht durch die aktuellen Auth-Events abgedeckt.
+
+
+## Phase-7-Nachprüfung – zehn eingebaute Regeln
+
+- Sechs zusätzliche YAML-Regeln decken Passwort-Spraying, wiederholte Konto-Fehler, neue Benutzer, Benutzeranlage-Bursts, sudo-Bursts und wiederholte externe Root-Logins ab.
+- Die Regeldatei enthält jetzt zehn eindeutige IDs; load_rules akzeptiert die erweiterbare Menge und validiert die verwendeten Felder, Schwellen, distinct-Bedingungen und Suppressions-Reihenfolge.
+- Regressionstests prüfen sowohl Treffer als auch negative Fälle (zu wenige Benutzer, private IP, verschiedene Hosts und Baseline-Unterdrückung).
+- Grenzen: sudo_command_burst misst nur die Häufigkeit von sudo-Events; das aktuelle Event-Schema enthält keinen separaten normalisierten Befehlsinhalt.
+- Die Erkennung ist batch-basiert. Scheduler, persistente Deduplizierung und weitere Prozess-/Datei-/Netzwerk-Collector sind weiterhin offen.

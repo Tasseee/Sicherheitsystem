@@ -129,3 +129,19 @@ Die Engine fasst überlappende qualifizierende Fenster innerhalb eines Gruppen-B
 Die eingebaute Regel distributed_ssh_failures gruppiert fehlgeschlagene Logins nach Benutzer und löst bei mindestens sechs Events von mindestens drei unterschiedlichen Quell-IPs innerhalb von 300 Sekunden aus. Die Low-Baseline single_failed_login unterdrückt Events, die bereits von einem höher priorisierten Finding erfasst wurden.
 
 Die Zusammenfassung ist auf einen evaluate-Aufruf begrenzt. Persistente Deduplizierung über mehrere Prozessläufe benötigt weiterhin einen Scheduler-/Storage-Cursor und einen stabilen Idempotenzschlüssel.
+
+
+## Phase-7-Regelbestand
+
+Die mitgelieferte `src/detectors/rules.yaml` enthält zehn Regeln. Sechs Regeln wurden in Phase 7 ergänzt:
+
+| Regel-ID | Ereignis / Gruppe | Schwellwert | Severity |
+|---|---|---:|---|
+| password_spray_from_source | login_failed, Gruppierung src_ip, mindestens 5 unterschiedliche user | 8 / 300 s | high |
+| repeated_failures_same_account | login_failed, Gruppierung user | 8 / 300 s | medium |
+| multiple_user_accounts_created | user_added, Gruppierung host | 3 / 600 s | high |
+| user_account_created | user_added, Gruppierung id | 1 | medium |
+| sudo_command_burst | sudo_command, Gruppierung user | 5 / 300 s | medium |
+| repeated_external_root_logins | login_success + user=root + globale src_ip | 3 / 300 s je IP | high |
+
+Die Reihenfolge der YAML-Regeln ist fachlich relevant: `suppress_if_matched_by` darf nur zuvor definierte Regeln referenzieren. Sammel-Findings unterdrücken passende Einzel-/Baseline-Meldungen für dieselben Event-Indizes innerhalb eines `evaluate`-Aufrufs. Das ist keine persistente Deduplizierung über mehrere Läufe.

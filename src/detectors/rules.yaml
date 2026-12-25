@@ -19,20 +19,84 @@ rules:
     threshold: 6
     window_seconds: 300
 
+  - id: password_spray_from_source
+    description: "Viele fehlgeschlagene Anmeldungen gegen unterschiedliche Benutzer von einer Quelle"
+    severity: high
+    match:
+      action: login_failed
+    group_by: src_ip
+    distinct_by: user
+    min_distinct: 5
+    threshold: 8
+    window_seconds: 300
+    suppress_if_matched_by:
+      - distributed_ssh_failures
+
+  - id: repeated_failures_same_account
+    description: "Viele fehlgeschlagene Anmeldungen gegen dasselbe Benutzerkonto"
+    severity: medium
+    match:
+      action: login_failed
+    group_by: user
+    threshold: 8
+    window_seconds: 300
+    suppress_if_matched_by:
+      - ssh_bruteforce
+      - distributed_ssh_failures
+      - password_spray_from_source
+
+  - id: multiple_user_accounts_created
+    description: "Mehrere neue Benutzerkonten auf demselben Host in kurzer Zeit"
+    severity: high
+    match:
+      action: user_added
+    group_by: host
+    threshold: 3
+    window_seconds: 600
+
+  - id: user_account_created
+    description: "Neues Benutzerkonto angelegt"
+    severity: medium
+    match:
+      action: user_added
+    group_by: id
+    threshold: 1
+    window_seconds: 1
+    suppress_if_matched_by:
+      - multiple_user_accounts_created
+
+  - id: sudo_command_burst
+    description: "Ungewöhnlich viele sudo-Aktionen desselben Benutzers in kurzer Zeit"
+    severity: medium
+    match:
+      action: sudo_command
+    group_by: user
+    threshold: 5
+    window_seconds: 300
+
+  - id: repeated_external_root_logins
+    description: "Mehrere erfolgreiche externe Root-Anmeldungen von derselben Quell-IP"
+    severity: high
+    match:
+      action: login_success
+      user: root
+    ip_scope: global
+    group_by: src_ip
+    threshold: 3
+    window_seconds: 300
+
   - id: root_login_external
     description: "Erfolgreicher Root-Login von einer global erreichbaren IP"
     severity: medium
     match:
       action: login_success
       user: root
-    exclude:
-      src_ip:
-        - "127.0.0.1"
-        - "::1"
     ip_scope: global
     group_by: id
     threshold: 1
     window_seconds: 1
+    suppress_if_matched_by:
+      - repeated_external_root_logins
 
   - id: single_failed_login
     description: "Einzelner fehlgeschlagener Login (Baseline)"
@@ -45,3 +109,5 @@ rules:
     suppress_if_matched_by:
       - ssh_bruteforce
       - distributed_ssh_failures
+      - password_spray_from_source
+      - repeated_failures_same_account
