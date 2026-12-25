@@ -236,9 +236,9 @@ def _findings_for(rule_id, events):
 
 def test_builtin_ruleset_contains_linux_and_windows_rules():
     rules = _rules()
-    assert len(rules) == 15
-    assert len({rule["id"] for rule in rules}) == 15
-    assert sum(rule["id"].startswith("windows_") for rule in rules) == 5
+    assert len(rules) == 16
+    assert len({rule["id"] for rule in rules}) == 16
+    assert sum(rule["id"].startswith("windows_") for rule in rules) == 6
     assert all(rule["match"].get("source") == "ssh" for rule in rules if not rule["id"].startswith("windows_"))
     assert all(
         rule["match"].get("source") in {"windows_security", "windows_system", "windows_powershell"}
@@ -518,6 +518,31 @@ def test_windows_powershell_script_block_burst_is_low_severity():
         for index in range(30)
     ]
     findings = _findings_for("windows_powershell_script_block_burst", events)
+    assert len(findings) == 1
+    assert findings[0].event_count == 30
+    assert findings[0].severity == "low"
+
+
+
+def test_windows_blocked_connection_burst_requires_thirty_events_in_one_minute():
+    def event_at(offset):
+        return Event(
+            id=str(uuid4()),
+            timestamp=(BASE + timedelta(seconds=offset)).isoformat(),
+            source="windows_security",
+            host="PC-01",
+            action="network_connection_blocked",
+            raw="EventID=5157; Protocol=TCP",
+        )
+
+    assert not _findings_for(
+        "windows_blocked_connection_burst",
+        [event_at(index) for index in range(29)],
+    )
+    findings = _findings_for(
+        "windows_blocked_connection_burst",
+        [event_at(index) for index in range(30)],
+    )
     assert len(findings) == 1
     assert findings[0].event_count == 30
     assert findings[0].severity == "low"

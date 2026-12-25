@@ -53,7 +53,7 @@ Dokumentation: docs/SETUP.md, docs/ARCHITECTURE.md, docs/CONTRACTS.md, docs/ROAD
 
 ## Eingebaute Detection-Regeln
 
-Die aktuelle YAML-Regeldatei enthält zehn Linux- und fünf Windows-Regeln:
+Die aktuelle YAML-Regeldatei enthält zehn Linux- und sechs Windows-Regeln:
 
 | Regel | Erkennung | Standardfenster / Schwelle |
 |---|---|---|
@@ -69,6 +69,7 @@ Die aktuelle YAML-Regeldatei enthält zehn Linux- und fünf Windows-Regeln:
 | single_failed_login | Low-Severity-Baseline für nicht anderweitig abgedeckte Fehlversuche | jedes verbleibende Event |
 | windows_service_installed | Neuer Windows-Dienst registriert | jedes Event |
 | windows_powershell_script_block_burst | Hohe Rate von PowerShell-Script-Block-Fragmenten | 30 in 60 Sekunden |
+| windows_blocked_connection_burst | Häufung blockierter Netzwerkverbindungen auf einem Host (Low Severity) | 30 in 60 Sekunden |
 
 Die Schwellen sind konfigurierbare Startwerte für ein Heimnetz und keine universellen Grenzwerte. Die Erkennung nutzt nur Felder, die im aktuellen Event-Vertrag vorhanden sind; sie interpretiert beispielsweise noch keine einzelnen sudo-Befehle. Die Regeln ersetzen keine vollständige Endpoint-Erkennung.
 

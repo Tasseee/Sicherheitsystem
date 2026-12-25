@@ -166,3 +166,13 @@ rules:
     group_by: host
     threshold: 30
     window_seconds: 60
+
+  - id: windows_blocked_connection_burst
+    description: "Ungewöhnlich viele von Windows blockierte Netzwerkverbindungen auf einem Host"
+    severity: low
+    match:
+      source: windows_security
+      action: network_connection_blocked
+    group_by: host
+    threshold: 30
+    window_seconds: 60

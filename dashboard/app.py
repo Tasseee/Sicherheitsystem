@@ -236,6 +236,7 @@ TITLES = {
     "single_failed_login": "Einzelner Fehlversuch",
     "windows_service_installed": "Windows-Dienst installiert",
     "windows_powershell_script_block_burst": "PowerShell-Script-Block-Flut",
+    "windows_blocked_connection_burst": "Viele blockierte Verbindungen",
 }
 PAGES = {
     "Übersicht": ("⌂", "Lagebild", "Die wichtigsten Zahlen und die letzten Aktivitäten auf einen Blick."),

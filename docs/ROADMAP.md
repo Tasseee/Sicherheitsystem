@@ -10,7 +10,7 @@ Collector → Normalizer → Storage → Detectors → Alerter
                                   Dashboard
 ```
 
-Der produktive Datenpfad verarbeitet konfigurierte Linux-Auth-/Syslog-Dateien und Windows Security-/System-Ereignisprotokolle sowie optional PowerShell Operational und optional blockierte Netzwerkverbindungen über Event 5157. Erfolgreiche Verbindungen und Datei-Telemetrie fehlen weiterhin. Das Projekt ist noch kein vollständiger PC-/Endpoint-Monitor.
+Der produktive Datenpfad verarbeitet konfigurierte Linux-Auth-/Syslog-Dateien und Windows Security-/System-Ereignisprotokolle sowie optional PowerShell Operational und optional blockierte Netzwerkverbindungen über Event 5157 mit einer vorsichtigen Low-Severity-Burst-Regel. Erfolgreiche Verbindungen und Datei-Telemetrie fehlen weiterhin. Das Projekt ist noch kein vollständiger PC-/Endpoint-Monitor.
 
 ## Phasen
 
@@ -31,7 +31,7 @@ Der produktive Datenpfad verarbeitet konfigurierte Linux-Auth-/Syslog-Dateien un
 ## Aktueller Abnahmestand
 
 - Phasen 0–8 sind in `main` integriert.
-- Die zehn Linux-YAML-Detection-Regeln bleiben erhalten. Fünf Windows-Regeln decken fehlgeschlagene Anmeldungen nach Quell-IP/Konto, einzelne Kontoanlagen, neue Dienste und eine hohe PowerShell-Script-Block-Rate ab.
+- Die zehn Linux-YAML-Detection-Regeln bleiben erhalten. Sechs Windows-Regeln decken fehlgeschlagene Anmeldungen nach Quell-IP/Konto, Kontoanlagen, neue Dienste, eine hohe PowerShell-Script-Block-Rate und eine Häufung blockierter Verbindungen ab.
 - Phase 8 enthält acht feste Features in UTC-basierten 5-Minuten-Fenstern, getrennte Baselines pro Host und Qualitäts-Gates. Der Isolation Forest ist derzeit noch **nicht** in den neuen Poll-Dienst integriert.
 - Phase 9 ist in [PR #12](https://github.com/Tasseee/Sicherheitsystem/pull/12) integriert; Merge-Commit auf `main`: `c535c0b1dc31f3c3c974328f6890bde782c68772`. Die Spezifikation wurde zuvor unabhängig von GRK-A und GRK-B freigegeben.
 - PR #12 ergänzt den echten Linux-Auth-Collector mit persistentem Byte-Cursor, Dateigenerationen, Rotation, Replay-Schutz, überlangen Zeilen mit persistentem Discard-Zustand und atomaren Ingestion-Transaktionen.
