@@ -3,6 +3,7 @@ rules:
     description: "Mehrere fehlgeschlagene SSH-Anmeldungen von derselben IP"
     severity: high
     match:
+      source: ssh
       action: login_failed
     group_by: src_ip
     threshold: 5
@@ -12,6 +13,7 @@ rules:
     description: "Verteilte fehlgeschlagene SSH-Anmeldungen gegen denselben Benutzer"
     severity: high
     match:
+      source: ssh
       action: login_failed
     group_by: user
     distinct_by: src_ip
@@ -23,6 +25,7 @@ rules:
     description: "Viele fehlgeschlagene Anmeldungen gegen unterschiedliche Benutzer von einer Quelle"
     severity: high
     match:
+      source: ssh
       action: login_failed
     group_by: src_ip
     distinct_by: user
@@ -35,6 +38,7 @@ rules:
     description: "Viele fehlgeschlagene Anmeldungen gegen dasselbe Benutzerkonto"
     severity: medium
     match:
+      source: ssh
       action: login_failed
     group_by: user
     threshold: 8
@@ -44,6 +48,7 @@ rules:
     description: "Mehrere neue Benutzerkonten auf demselben Host in kurzer Zeit"
     severity: high
     match:
+      source: ssh
       action: user_added
     group_by: host
     threshold: 3
@@ -53,6 +58,7 @@ rules:
     description: "Neues Benutzerkonto angelegt"
     severity: medium
     match:
+      source: ssh
       action: user_added
     group_by: id
     threshold: 1
@@ -64,6 +70,7 @@ rules:
     description: "Ungewöhnlich viele sudo-Aktionen desselben Benutzers in kurzer Zeit"
     severity: medium
     match:
+      source: ssh
       action: sudo_command
     group_by: user
     threshold: 5
@@ -73,6 +80,7 @@ rules:
     description: "Mehrere erfolgreiche externe Root-Anmeldungen von derselben Quell-IP"
     severity: high
     match:
+      source: ssh
       action: login_success
       user: root
     ip_scope: global
@@ -84,6 +92,7 @@ rules:
     description: "Erfolgreicher Root-Login von einer global erreichbaren IP"
     severity: medium
     match:
+      source: ssh
       action: login_success
       user: root
     ip_scope: global
@@ -97,6 +106,7 @@ rules:
     description: "Einzelner fehlgeschlagener Login (Baseline)"
     severity: low
     match:
+      source: ssh
       action: login_failed
     group_by: id
     threshold: 1
@@ -106,3 +116,33 @@ rules:
       - distributed_ssh_failures
       - password_spray_from_source
       - repeated_failures_same_account
+
+  - id: windows_failed_logons_by_source_ip
+    description: "Mehrere fehlgeschlagene Windows-Anmeldungen von derselben Quell-IP"
+    severity: medium
+    match:
+      source: windows_security
+      action: login_failed
+    group_by: src_ip
+    threshold: 5
+    window_seconds: 300
+
+  - id: windows_repeated_failed_logons_same_account
+    description: "Wiederholte fehlgeschlagene Windows-Anmeldungen gegen dasselbe Konto"
+    severity: medium
+    match:
+      source: windows_security
+      action: login_failed
+    group_by: user
+    threshold: 8
+    window_seconds: 600
+
+  - id: windows_user_account_created
+    description: "Neues lokales Windows-Benutzerkonto angelegt"
+    severity: medium
+    match:
+      source: windows_security
+      action: user_added
+    group_by: id
+    threshold: 1
+    window_seconds: 1
