@@ -18,7 +18,7 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from collector.diagnostics import inspect_windows_channels, windows_diagnostics_supported  # noqa: E402
+from collector.diagnostics import inspect_windows_channels  # noqa: E402
 from detectors.engine import load_rules  # noqa: E402
 from storage.backup import BackupError, backup_database, restore_database, verify_database  # noqa: E402
 from storage.db import DB_PATH, get_recent_events, get_recent_findings, init_db  # noqa: E402
@@ -1102,7 +1102,7 @@ st.sidebar.markdown("**Navigation**")
 page = st.sidebar.radio("Navigation", list(PAGES), key="main_navigation", label_visibility="collapsed")
 st.sidebar.divider()
 st.sidebar.markdown("**Betriebsmodus**")
-st.sidebar.markdown('<div class="soc-pill warning">● Snapshot · Read-only</div>', unsafe_allow_html=True)
+st.sidebar.markdown('<div class="soc-pill warning">● Snapshot · Event-Daten read-only</div>', unsafe_allow_html=True)
 st.sidebar.caption("Lokale Ansicht · Collector läuft als separater Prozess")
 st.sidebar.caption("Rohlogs werden standardmäßig ausgeblendet.")
 refresh_seconds = st.sidebar.selectbox(
