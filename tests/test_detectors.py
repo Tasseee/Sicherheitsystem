@@ -236,9 +236,9 @@ def _findings_for(rule_id, events):
 
 def test_builtin_ruleset_contains_linux_and_windows_rules():
     rules = _rules()
-    assert len(rules) == 16
-    assert len({rule["id"] for rule in rules}) == 16
-    assert sum(rule["id"].startswith("windows_") for rule in rules) == 6
+    assert len(rules) == 18
+    assert len({rule["id"] for rule in rules}) == 18
+    assert sum(rule["id"].startswith("windows_") for rule in rules) == 8
     assert all(rule["match"].get("source") == "ssh" for rule in rules if not rule["id"].startswith("windows_"))
     assert all(
         rule["match"].get("source") in {"windows_security", "windows_system", "windows_powershell"}
@@ -546,3 +546,21 @@ def test_windows_blocked_connection_burst_requires_thirty_events_in_one_minute()
     assert len(findings) == 1
     assert findings[0].event_count == 30
     assert findings[0].severity == "low"
+
+
+
+def test_windows_security_and_system_log_clear_rules_have_distinct_severity():
+    security = Event(
+        id=str(uuid4()), timestamp=BASE.isoformat(), source="windows_security",
+        host="PC-01", action="log_cleared", raw="EventID=1102; Channel=Security",
+    )
+    system = Event(
+        id=str(uuid4()), timestamp=BASE.isoformat(), source="windows_system",
+        host="PC-01", action="log_cleared", raw="EventID=104; Channel=System",
+    )
+    security_findings = _findings_for("windows_security_log_cleared", [security, system])
+    system_findings = _findings_for("windows_system_log_cleared", [security, system])
+    assert len(security_findings) == 1
+    assert security_findings[0].severity == "high"
+    assert len(system_findings) == 1
+    assert system_findings[0].severity == "medium"

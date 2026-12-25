@@ -56,11 +56,29 @@ def test_security_success_and_account_creation_are_mapped():
     assert added.user == "new-user"
 
 
-def test_security_and_system_log_clear_events_are_stored_as_unknown():
-    _, security_clear = parse_event_xml(_xml(1102, 13), "Security")
-    _, system_clear = parse_event_xml(_xml(104, 14), "System")
-    assert security_clear is not None and security_clear.action == "unknown"
-    assert system_clear is not None and system_clear.action == "unknown"
+def test_security_and_system_log_clear_events_are_classified_and_minimized():
+    _, security_clear = parse_event_xml(
+        _xml(1102, 13, data={
+            "SubjectUserName": "admin-user",
+            "SubjectDomainName": "PRIVATE-DOMAIN",
+        }),
+        "Security",
+    )
+    _, system_clear = parse_event_xml(
+        _xml(104, 14, data={
+            "Channel": "System",
+            "BackupPath": r"C:\\private\\backup\\logs.evtx",
+        }),
+        "System",
+    )
+    assert security_clear is not None and security_clear.action == "log_cleared"
+    assert security_clear.raw == "EventID=1102; Channel=Security"
+    assert security_clear.user is None
+    assert "PRIVATE-DOMAIN" not in security_clear.raw
+    assert system_clear is not None and system_clear.action == "log_cleared"
+    assert system_clear.raw == "EventID=104; Channel=System"
+    assert "BackupPath" not in system_clear.raw
+    assert "private" not in system_clear.raw.lower()
 
 
 def test_unmapped_event_id_is_consumed_but_not_normalized():

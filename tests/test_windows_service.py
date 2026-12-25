@@ -356,3 +356,50 @@ def test_blocked_connection_burst_creates_low_severity_finding(tmp_db):
     assert len(match) == 1
     assert match[0]["severity"] == "low"
     assert match[0]["event_count"] == 30
+
+
+
+def test_log_clear_events_are_persisted_minimally_and_create_findings(tmp_db):
+    from tests.test_windows_eventlog import _xml as event_xml
+
+    now = datetime.now(timezone.utc)
+    records = {
+        "Security": [
+            WindowsEventRecord(
+                501,
+                event_xml(1102, 501, data={
+                    "SubjectUserName": "operator",
+                    "SubjectDomainName": "PRIVATE-DOMAIN",
+                }, timestamp=now.isoformat().replace("+00:00", "Z")),
+            )
+        ],
+        "System": [
+            WindowsEventRecord(
+                801,
+                event_xml(104, 801, data={
+                    "Channel": "System",
+                    "BackupPath": r"C:\\private\\logs.evtx",
+                }, timestamp=now.isoformat().replace("+00:00", "Z")),
+            )
+        ],
+    }
+
+    def reader(channel, *, after_record_id, limit):
+        if after_record_id is None:
+            return records[channel][-limit:]
+        return []
+
+    result = poll_once(
+        [_source("security-main", "Security"), _source("system-main", "System")],
+        reader=reader,
+    )
+    assert result["ok"] is True
+    stored = db.get_recent_events(10)
+    assert {item["action"] for item in stored} == {"log_cleared"}
+    assert all("PRIVATE-DOMAIN" not in item["raw"] for item in stored)
+    assert all("private" not in item["raw"].lower() for item in stored)
+
+    findings = db.get_recent_findings(20)
+    by_rule = {item["rule_id"]: item for item in findings}
+    assert by_rule["windows_security_log_cleared"]["severity"] == "high"
+    assert by_rule["windows_system_log_cleared"]["severity"] == "medium"

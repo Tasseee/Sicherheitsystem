@@ -22,6 +22,7 @@ class EventAction(str, Enum):
     POWERSHELL_SCRIPT_BLOCK = "powershell_script_block"
     SERVICE_INSTALLED = "service_installed"
     NETWORK_CONNECTION_BLOCKED = "network_connection_blocked"
+    LOG_CLEARED = "log_cleared"
     UNKNOWN = "unknown"
 
 
