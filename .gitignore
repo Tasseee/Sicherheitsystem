@@ -27,3 +27,4 @@ restores/
 
 # Local Windows Event Log channel configuration and runtime log files
 config/windows-sources.yaml
+config/windows-sources.yaml.backup-*
