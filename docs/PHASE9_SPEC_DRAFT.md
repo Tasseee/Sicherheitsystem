@@ -461,3 +461,33 @@ DS-B liefert Kandidaten; DS-A persistiert sie. Die öffentliche Event- und Findi
 ### 14.2 Status
 
 Die Entwürfe von DS-A und DS-B sind für diese gezielte letzte Überarbeitungsrunde freigabefähig, aber noch nicht für die Implementierung oder das abschließende GRK-Review. Nach Schließen dieser Punkte werden GRK-A und GRK-B denselben gemeinsamen Spezifikations-Commit prüfen.
+
+
+## 15. Nachtrag nach der vierten DS-A-/DS-B-Runde
+
+Die vierte Runde behebt wesentliche Fehler:
+- CHECK-Constraint für Generationen korrigiert.
+- Discard-Modus über mehrere Läufe für überlange EOF-Zeilen ergänzt.
+- Ingestion- und Correlation-TX getrennt.
+- Lease-Erneuerung und DB-Lock-Timeout differenziert.
+- Trigger-Horizon beidseitig geschlossen.
+- vollständiger SHA-256 für occurrence_key.
+- Storage-Provenienzschnittstelle und Duplicate-ID-Konflikte beschrieben.
+
+### 15.1 Letzte offene Punkte
+
+**DS-A**
+- event_correlation_state als globaler Event-Status reicht nicht aus. Er unterscheidet keine Trigger-Verarbeitung je Korrelationsfall, markiert keine Trigger ohne Treffer und kann verspätete Events übersehen lassen, falls nur Events ohne Status an den Korrelator übergeben werden.
+- Für den MVP vorzugsweise alle Trigger innerhalb der Re-Evaluation-Horizon pro Lauf deterministisch aus Storage laden und zusätzlich Lookback-Evidenz bis 600 Sekunden vor der Horizon-Grenze einbeziehen. Bereits korrelierte Events dürfen als Evidenz nicht herausgefiltert werden.
+- Rotation-Recovery muss vor dem Lesen einer alten Generation die gespeicherte Dateiidentität verifizieren. Der alte file_path kann nach Rename bereits auf die neue Datei zeigen. Nicht passende Dateiidentität darf niemals als alte Generation gelesen werden.
+
+**DS-B**
+- Materialisierung scannt im Pseudocode weiterhin die ganze Gruppe pro Kandidat. Nur den Bereich [left,right) oder eine eigene sortierte Evidenzliste iterieren; tatsächliche Komplexität und zusätzliche Scan-Limits beschreiben.
+- Identische Zeitstempel sollen als Batch verarbeitet werden: alle Trigger eines Zeitstempels gegen nur strikt frühere Evidenz prüfen; Evidenz dieses Zeitstempels erst danach hinzufügen.
+- Trigger-Horizon und Evidenz-Ladebereich unterscheiden. Trigger: [evaluation_time-horizon, evaluation_time]. Storage muss zusätzlich bis 600 Sekunden vor die Horizon-Grenze laden.
+- UTC-Vergleiche mit Mikrosekundenpräzision ausführen; ISO-8601-Contract darf nicht implizit auf Sekunden abgeschnitten werden.
+- Kanonische Event-Deduplizierung einschließlich host-Normalisierung definieren.
+
+### 15.2 Status
+
+Die Entwürfe sind nun sehr weit fortgeschritten, aber noch nicht vollständig widerspruchsfrei. Nach Behebung dieser Punkte kann der integrierte Stand zum abschließenden GRK-Review vorgelegt werden. Phase 9 bleibt weiterhin für Implementierung gesperrt.
