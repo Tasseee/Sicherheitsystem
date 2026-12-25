@@ -19,6 +19,16 @@ Im Repository-Ordner **START_MINISOC.bat doppelklicken**. Die BAT startet den au
 
 Das Dashboard wird nach erfolgreicher Einrichtung unter http://127.0.0.1:8501 geöffnet. Python 3.13 wird bewusst verwendet, weil diese Version in der Projekt-CI getestet ist; neuere Python-Versionen werden nicht ungeprüft vorausgesetzt.
 
+### Dashboard bedienen
+
+- **Übersicht:** Momentaufnahme der zuletzt gespeicherten Events und Findings. Über „Automatische Aktualisierung“ kann die Anzeige alle 10, 30 oder 60 Sekunden neu aus der Datenbank geladen werden. Das startet keinen Collector; der Collector bleibt ein separater Prozess.
+- **Einrichtung & Diagnose:** Prüft lokale Dateien und zeigt auf Windows für jeden aktivierten Event-Kanal getrennt, ob der aktuelle Benutzer ihn lesen kann. Der Check liest maximal einen Datensatz pro Kanal, speichert keine Daten und verändert keine Berechtigungen.
+- **Alarmzentrale / Event-Explorer:** Findings und Events lassen sich filtern und als CSV exportieren. Rohlogs werden nicht in den CSV-Export aufgenommen; im Explorer bleiben sie separat und bewusst aufklappbar.
+- **Systemstatus:** Unterscheidet vorhandene Module von protokolliertem Collector-Betrieb. Eine vorhandene Komponente wird nicht automatisch als laufender Prozess dargestellt.
+- **Backup & Wiederherstellung:** Erstellt ein geprüftes SQLite-Online-Backup. Die Wiederherstellung wird immer in eine neue Datei geschrieben und ersetzt niemals automatisch die aktive Datenbank.
+
+Das Dashboard bleibt lokal. Automatische Datenbereinigung, externe Backup-Aufbewahrung, Isolation-Forest-Auswertung im Collector und vollständige Datei-/Netzwerk-Telemetrie sind noch nicht Bestandteil dieser Version.
+
 **Steuerung:**
 
 ~~~powershell
