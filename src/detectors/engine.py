@@ -204,9 +204,9 @@ def _rule_candidate(
     evidence_ids = tuple(sorted({item[1].id for item in cluster}))
     if not evidence_ids:
         raise ValueError("rule cluster cannot be empty")
-    # Anchor the occurrence to the terminal event in the cluster. If late evidence
-    # arrives earlier in the same window, the logical finding keeps its identity.
-    trigger_event_id = cluster[-1][1].id
+    # Anchor to the first event in the cluster. As a normal burst grows
+    # with later log entries, its logical occurrence keeps the same identity.
+    trigger_event_id = cluster[0][1].id
     fingerprint_payload = json.dumps(
         evidence_ids, ensure_ascii=False, sort_keys=True,
         separators=(",", ":"), allow_nan=False,

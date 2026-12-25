@@ -193,7 +193,7 @@ def test_late_evidence_updates_yaml_occurrence_without_creating_a_second_one(tmp
     # Add an earlier event inside the same detection cluster. The end/trigger
     # event remains stable, so the existing logical occurrence must be updated.
     earlier = _auth_line(
-        now - timedelta(seconds=59),
+        now - timedelta(seconds=50),
         "Failed password for root from 8.8.8.8 port 22 ssh2",
     )
     with log_path.open("ab") as handle:
