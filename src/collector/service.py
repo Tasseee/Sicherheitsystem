@@ -83,6 +83,7 @@ def validate_sources_config(config: Any) -> dict[str, Any]:
         seen_ids.add(source_id)
         if not isinstance(path, str) or not path.strip():
             raise ValueError(f"sources[{index}].path must be a non-empty string")
+        path = str(Path(path).expanduser())
         if not isinstance(enabled, bool):
             raise ValueError(f"sources[{index}].enabled must be a boolean")
         raw_candidates = raw.get("rotation_candidates")
@@ -93,7 +94,7 @@ def validate_sources_config(config: Any) -> dict[str, Any]:
             and all(isinstance(item, str) and item.strip() for item in raw_candidates)
             and len(set(raw_candidates)) == len(raw_candidates)
         ):
-            candidates = list(raw_candidates)
+            candidates = [str(Path(item).expanduser()) for item in raw_candidates]
         else:
             raise ValueError(
                 f"sources[{index}].rotation_candidates must be a list of unique non-empty paths"
@@ -174,10 +175,14 @@ def _audit_source(
 def _poll_one_source(source: dict[str, Any]) -> dict[str, Any]:
     source_id = source["source_id"]
     path = Path(source["path"]).expanduser()
+    rotation_candidates = [
+        str(Path(candidate).expanduser())
+        for candidate in source["rotation_candidates"]
+    ]
     phase9.register_log_source(
         source_id,
         str(path),
-        source["rotation_candidates"],
+        rotation_candidates,
     )
     if not path.is_file():
         raise FileNotFoundError(f"log source is not a regular file: {path}")
@@ -188,7 +193,7 @@ def _poll_one_source(source: dict[str, Any]) -> dict[str, Any]:
     result = collect_since_cursor(
         source_id,
         str(path),
-        rotation_candidates=source["rotation_candidates"],
+        rotation_candidates=rotation_candidates,
     )
     active = result.get("active")
     if not isinstance(active, dict):
