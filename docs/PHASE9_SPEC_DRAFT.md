@@ -426,3 +426,38 @@ Bei gleicher occurrence_key:
 ### 13.2 Status
 
 Die überarbeiteten Einreichungen sind gute Spezifikationsgrundlagen, aber noch nicht final abgestimmt. Die Auflagen sind in PHASE9_REVISED_SUBMISSIONS_REVIEW.md festgehalten. Phase 9 bleibt für Implementierung gesperrt. GRK-A und GRK-B erhalten den finalen gemeinsamen Stand erst nach Schließung dieser Punkte.
+
+
+## 14. Nachtrag nach der dritten DS-A-/DS-B-Runde
+
+Die dritte Runde hat die wesentlichen Schnittstellenpunkte weitgehend harmonisiert. Die Kandidatenschnittstelle lautet nun:
+
+    FindingCandidate:
+        finding: Finding
+        occurrence_key: str
+        evidence_event_ids: tuple[str, ...]
+        evidence_fingerprint: str
+
+DS-B liefert Kandidaten; DS-A persistiert sie. Die öffentliche Event- und Finding-Struktur bleibt unverändert.
+
+### 14.1 Noch offene technische Korrekturen
+
+**DS-A**
+- SQL-CHECK für log_generations.final_byte_offset ist falsch herum unvollständig. Er muss aktive Generationen mit final_byte_offset NOT NULL ebenfalls verbieten.
+- Überlange EOF-Zeile darf den Cursor nicht mitten in die logische Zeile verschieben. Discard-Modus bis zum nächsten LF muss persistent sein.
+- Der letzte Transaktionsablauf schreibt FindingCandidates wieder in die Ingestion-TX, während der gemeinsame Entwurf zwei idempotente Stufen vorsieht. Diese Grenze muss vereinheitlicht werden.
+- Lease-Erneuerung muss prüfen, dass die Lease zum Zeitpunkt der Erneuerung noch gültig ist.
+- Lock-Timeout darf die Quelle nicht dauerhaft in einem manuell zu entsperrenden error-Zustand blockieren.
+- Recovery einer umbenannten alten Generation über Neustarts benötigt eine konkrete Policy.
+
+**DS-B**
+- Trigger-Zeitstempel müssen zwischen evaluation_time_utc - horizon und evaluation_time_utc liegen; Zukunfts-Events dürfen nicht als Trigger dienen.
+- Der Sliding-Window-Pseudocode kopiert/scannt für jedes Trigger-Event erneut group[left:right]. Die Gesamtkomplexität ist dadurch im Worst Case quadratisch bzw. proportional zur gesamten Evidenz-Ausgabemenge; die O(n log n)-Gesamtaussage ist nicht belegt.
+- Event-Provenienz ist im bestehenden Event-Contract nicht erkennbar. Storage-Persistenz muss durch die Aufrufer-/Repository-Schnittstelle sichergestellt werden; Event.validate() kann das nicht feststellen.
+- occurrence_key nutzt aktuell nur die ersten 16 Hex-Zeichen des SHA-256. Vollständigen Digest oder mindestens 128 Bit verwenden.
+- Gesamtzahl der Kandidaten und Evidenz-Verknüpfungen pro Lauf begrenzen.
+- Doppelte Event-IDs mit widersprüchlichem Inhalt explizit behandeln.
+
+### 14.2 Status
+
+Die Entwürfe von DS-A und DS-B sind für diese gezielte letzte Überarbeitungsrunde freigabefähig, aber noch nicht für die Implementierung oder das abschließende GRK-Review. Nach Schließen dieser Punkte werden GRK-A und GRK-B denselben gemeinsamen Spezifikations-Commit prüfen.
