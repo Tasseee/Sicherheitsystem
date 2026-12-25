@@ -220,3 +220,11 @@ def test_loader_rejects_boolean_threshold(tmp_path):
     path.write_text(yaml.safe_dump({"rules": rules}), encoding="utf-8")
     with pytest.raises(ValueError):
         load_rules(path)
+
+
+def test_separate_bruteforce_bursts_produce_two_findings():
+    events = [make_event(i, src_ip="198.51.100.55") for i in range(5)]
+    events += [make_event(200 + i, src_ip="198.51.100.55") for i in range(5)]
+    brute = [f for f in evaluate(events, _rules()) if f.rule_id == "ssh_bruteforce"]
+    assert len(brute) == 2
+    assert [f.event_count for f in brute] == [5, 5]

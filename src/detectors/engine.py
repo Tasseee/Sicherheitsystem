@@ -24,11 +24,7 @@ ALLOWED_RULE_FIELDS = {
 
 
 def load_rules(path: str | Path) -> list[dict]:
-    """Lädt YAML-Regeln, validiert das Schema und erlaubt erweiterbare IDs.
-
-    suppress_if_matched_by darf nur Regeln referenzieren, die in der YAML-Datei
-    vorher stehen. So ist die Reihenfolge der Auswertung eindeutig.
-    """
+    """Lädt YAML-Regeln, validiert das Schema und erlaubt erweiterbare IDs."""
     with Path(path).open("r", encoding="utf-8") as handle:
         data = yaml.safe_load(handle) or {}
     if not isinstance(data, dict):
@@ -41,6 +37,8 @@ def load_rules(path: str | Path) -> list[dict]:
     for rule in rules:
         if not isinstance(rule, dict):
             raise ValueError("Jede Regel muss ein Mapping sein")
+        if any(not isinstance(key, str) for key in rule):
+            raise ValueError("Regelschlüssel müssen Strings sein")
         rule_id = rule.get("id")
         if not isinstance(rule_id, str) or not rule_id.strip():
             raise ValueError("Jede Regel benötigt eine nicht-leere String-ID")
@@ -65,6 +63,8 @@ def load_rules(path: str | Path) -> list[dict]:
             mapping = rule.get(mapping_name, {})
             if not isinstance(mapping, dict):
                 raise ValueError(f"Regel {rule_id}: {mapping_name} muss ein Mapping sein")
+            if any(not isinstance(key, str) for key in mapping):
+                raise ValueError(f"Regel {rule_id}: {mapping_name}-Schlüssel müssen Strings sein")
             unknown_fields = set(mapping).difference(ALLOWED_EVENT_FIELDS)
             if unknown_fields:
                 raise ValueError(
@@ -218,38 +218,47 @@ def evaluate(events: Iterable[Event], rules: list[dict]) -> list[Finding]:
         for group in groups.values():
             group.sort(key=lambda item: (item[3], item[0]))
             left = 0
-            active_events: dict[int, tuple[int, Event | dict, dict, datetime]] = {}
+            active_start: int | None = None
             active_end = -1
+            distinct_counts: dict[str, int] = defaultdict(int)
+            distinct_total = 0
 
             def flush_active() -> None:
-                if not active_events:
+                nonlocal active_start, active_end
+                if active_start is None:
                     return
-                cluster_indexes = list(active_events)
-                findings.append(_finding(rule, len(cluster_indexes)))
-                rule_coverage.update(cluster_indexes)
-                active_events.clear()
+                cluster = group[active_start:active_end + 1]
+                findings.append(_finding(rule, len(cluster)))
+                rule_coverage.update(item[0] for item in cluster)
+                active_start = None
+                active_end = -1
 
             for right, current in enumerate(group):
+                if distinct_by:
+                    current_value = current[2].get(distinct_by)
+                    if isinstance(current_value, str) and current_value:
+                        if distinct_counts[current_value] == 0:
+                            distinct_total += 1
+                        distinct_counts[current_value] += 1
+
                 while left <= right and current[3] - group[left][3] > window_delta:
+                    if distinct_by:
+                        old_value = group[left][2].get(distinct_by)
+                        if isinstance(old_value, str) and old_value:
+                            distinct_counts[old_value] -= 1
+                            if distinct_counts[old_value] == 0:
+                                distinct_total -= 1
                     left += 1
 
-                window = group[left:right + 1]
-                enough_events = len(window) >= threshold
-                enough_distinct = True
-                if distinct_by:
-                    distinct_values = {
-                        item[2].get(distinct_by) for item in window
-                        if isinstance(item[2].get(distinct_by), str) and item[2].get(distinct_by)
-                    }
-                    enough_distinct = len(distinct_values) >= min_distinct
-
+                enough_events = right - left + 1 >= threshold
+                enough_distinct = not distinct_by or distinct_total >= min_distinct
                 if enough_events and enough_distinct:
-                    if active_events and left > active_end:
+                    if active_start is not None and left > active_end:
                         flush_active()
-                    for item in window:
-                        active_events[item[0]] = item
-                    active_end = max(active_end, right)
-                elif active_events and left > active_end:
+                    if active_start is None:
+                        active_start = left
+                    active_end = right
+                elif active_start is not None and left > active_end:
                     flush_active()
 
             flush_active()
