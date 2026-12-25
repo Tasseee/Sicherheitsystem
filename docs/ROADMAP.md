@@ -24,17 +24,21 @@ Der aktuelle Stand verarbeitet vor allem Authentifizierungsereignisse. Eine voll
 | 5 | Detection-Engine | YAML-Loader, Zeitfenster, Gruppierung und Finding-Erzeugung | DS-B | 🟢 Abgeschlossen |
 | 6 | Alarmierung | Optionaler Telegram-Alerter mit Secret-sicherer Fehlerbehandlung | DS-B | 🟢 Abgeschlossen |
 | 7 | Regelpaket | Zehn defensive Regeln mit positiven und negativen Regressionstests | Projektleitung | 🟢 Abgeschlossen |
-| 8 | Anomalie-Erkennung | Host-spezifischer Isolation Forest mit getrennter Baseline, Qualitäts-Gates und erklärbaren Scores (siehe [PHASE8_SPEC.md](PHASE8_SPEC.md)) | DS-B | 🟡 Beauftragt – Integration ausstehend |
+| 8 | Anomalie-Erkennung | Host-spezifischer Isolation Forest mit getrennter Baseline, Qualitäts-Gates und erklärbaren Scores (siehe [PHASE8_SPEC.md](PHASE8_SPEC.md)) | DS-B | 🟢 Abgeschlossen |
 | 9 | Zeitliche Korrelation | Zusammenhänge zwischen Login-, sudo-, Konto- und späteren Systemereignissen | DS-A | ⚪ Geplant |
 | 10 | PC-/Endpoint-Telemetrie | Zusätzliche OS-Collector für Prozesse, Netzwerk, Dateien, Dienste und Systemereignisse | Projektleitung + DS-A | ⚪ Geplant |
 
 ## Aktueller Abnahmestand
 
-- Phase 0–7 sind implementiert und durch Tests bzw. CI abgedeckt.
+- Phase 0–8 sind implementiert und durch Tests bzw. CI abgedeckt.
 - Die Detection-Engine enthält zehn YAML-Regeln.
 - Detector-Eingaben werden gegen den Event-Contract validiert; doppelte Event-IDs zählen innerhalb eines `evaluate`-Aufrufs höchstens einmal.
 - `distinct_by` zählt nur Events mit einem nicht-leeren Wert; unmögliche `group_by == distinct_by`-Regeln werden abgewiesen.
 - Überlappende qualifizierende Fenster werden innerhalb eines Aufrufs zusammengeführt.
+- Phase 8 ergänzt acht feste Features in UTC-basierten 5-Minuten-Fenstern und trainiert ein getrenntes Modell je Host; Trainings- und Scoring-Daten bleiben getrennt.
+- Die Baseline benötigt mindestens 30 Fenster und mindestens drei variable Features. 30–99 Fenster gelten als `baseline_thin`, ab 100 Fenstern als `baseline_ready`; Findings aus dünnen Baselines bleiben auf Severity `low` begrenzt.
+- Leere Zeitfenster werden noch nicht bewertet. Der Prototyp leitet keine Angriffsabsicht aus einem Anomaliescore ab.
+- Die Phase-8-PR-CI war vor dem Merge auf Python 3.11, 3.12 und 3.13 mit jeweils 120 Tests erfolgreich; compileall und Streamlit-App-Smoke-Tests für alle sechs Dashboard-Seiten waren ebenfalls erfolgreich.
 - GitHub Actions führt pytest, compileall und Streamlit-App-Smoke-Tests auf Python 3.11, 3.12 und 3.13 aus.
 - Die sechs Dashboard-Seiten werden in CI mit Streamlit AppTest gestartet.
 
@@ -70,11 +74,9 @@ Vor Umsetzung werden pro Betriebssystem Berechtigungen, Datenschutz, Speicherbed
 
 ## Nächste Schritte
 
-1. DS-B-Implementierung anhand von `docs/PHASE8_SPEC.md` entgegennehmen, unabhängig prüfen und nur nach bestandenen Tests integrieren.
-2. Phase 8 auf main abnehmen; Modellparameter, Mindest-Baseline, Variationsprüfung, deterministische Tests und Grenzen dokumentieren.
-3. Phase 8.1 vormerken: optionale Null-Fenster nur mit verlässlichem Collector-Coverage-/Watermark-Signal.
-4. Danach Phase 9 planen: Ereigniszeit, Fenster, Cursor und Idempotenz sauber definieren.
-5. Parallel als separates Arbeitspaket den Collector-Dauerbetrieb konzipieren, ohne das Event-Schema unkoordiniert zu ändern.
+1. Phase 8.1 vormerken: optionale Null-Fenster nur mit verlässlichem Collector-Coverage-/Watermark-Signal.
+2. Danach Phase 9 planen: Ereigniszeit, Fenster, Cursor und Idempotenz sauber definieren.
+3. Parallel als separates Arbeitspaket den Collector-Dauerbetrieb konzipieren, ohne das Event-Schema unkoordiniert zu ändern.
 
 ## Detector-Suppression – Follow-up
 
