@@ -379,3 +379,50 @@ Folgende Punkte sind nicht ausreichend durch die eingereichten Entwürfe beantwo
 Phase 9 bleibt **nicht freigegeben**.
 
 Die eingereichten Entwürfe sind eine brauchbare Diskussionsgrundlage, aber die GRK-A- und GRK-B-Rückmeldungen identifizieren echte offene Architektur- und False-Positive-Risiken. Die Punkte aus Abschnitt 11 müssen entschieden und in dieser Spezifikation geschlossen werden. Danach folgt eine erneute unabhängige Review-Runde. Erst mit deren Freigabe darf die Implementierung auf Feature-Branches beginnen.
+
+
+## 13. Nachtrag nach den überarbeiteten DS-A-/DS-B-Einreichungen (25.12.2026)
+
+Die zweite Entwurfsrunde hat folgende Punkte konkretisiert:
+
+- DS-A schlägt nun log_generations, log_cursors, event_sources, source_locks, Compare-and-Swap und eine DetectorResult-Evidenzschnittstelle vor.
+- DS-B verwendet nur noch Fall A (Loginfehler → Erfolg) und Fall B (sudo → Kontoanlage), entfernt Fall C und führt occurrence_key/evidence_fingerprint getrennt ein.
+- Beide Entwürfe stimmen darin überein, dass der öffentliche Event- und Finding-Vertrag unverändert bleibt und rule_id stabil sein muss.
+
+### 13.1 Noch nicht geschlossene Punkte
+
+**Storage / Cursor**
+- event_sources braucht explizite start_offset und end_offset.
+- finding_events muss die auslösenden Event-IDs dauerhaft dem Finding zuordnen.
+- Copytruncate muss über den Hash des zuletzt committeten Bytebereichs geprüft werden; ein Hash „am nächsten byte_offset“ ist nicht ausreichend.
+- log_generations und event_sources benötigen eine zusammengesetzte Source-/Generation-Integrität.
+- cursor_events wurde als Audit-Log erwähnt, aber nicht mit Schema definiert.
+- error muss nach dem Rollback in separater Transaktion protokolliert werden.
+- max_line_bytes darf nicht zu einem permanent blockierten Collector durch eine einzelne überlange Zeile führen, ohne dass dieses Verhalten ausdrücklich entschieden ist.
+- Lease-Schema und Worker-Recovery sind zu vervollständigen.
+- DB-Lock-Timeout bleibt retrybar und ist nicht mit einem Integritätsfehler gleichzusetzen.
+
+**Korrelation**
+- occurrence_key muss die trigger_event_id enthalten, damit unterschiedliche Events mit identischem Sekunden-Zeitstempel nicht kollidieren.
+- Die Evidenzmenge muss exakt definiert werden.
+- Bei Fall B darf ein fehlender user-Wert nicht automatisch die host-/zeitbasierte Korrelation verhindern, da user kein Gruppierungsschlüssel ist.
+- Der optionale watermark_utc-Parameter ist ohne verlässliche Event-Time-Coverage aus dem Collector nicht ausreichend begründet.
+- Der Korrelator soll ausschließlich dauerhaft gespeicherte Events mit stabilen IDs auswerten, nicht wiederholt neu geparste Snapshot-Events.
+
+**Gemeinsame Schnittstelle**
+Vorgeschlagen ist eine einheitliche interne FindingCandidate-Struktur:
+
+    finding: Finding
+    occurrence_key: str
+    evidence_event_ids: tuple[str, ...]
+    evidence_fingerprint: str
+
+occurrence_key basiert auf Formatversion, stabiler rule_id, Host, typisiertem Gruppierungskontext und trigger_event_id. evidence_fingerprint basiert auf rule_id und der sortierten Evidenz-ID-Menge.
+
+Bei gleicher occurrence_key:
+- gleicher Evidence-Fingerprint: No-op.
+- geänderter Evidence-Fingerprint: bestehendes Finding und finding_events-Evidenz aktualisieren; detected_at bleibt unverändert.
+
+### 13.2 Status
+
+Die überarbeiteten Einreichungen sind gute Spezifikationsgrundlagen, aber noch nicht final abgestimmt. Die Auflagen sind in PHASE9_REVISED_SUBMISSIONS_REVIEW.md festgehalten. Phase 9 bleibt für Implementierung gesperrt. GRK-A und GRK-B erhalten den finalen gemeinsamen Stand erst nach Schließung dieser Punkte.
