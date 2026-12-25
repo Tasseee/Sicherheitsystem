@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sqlite3
 from datetime import datetime, timezone
@@ -134,7 +135,7 @@ def _candidate_fields(candidate: Any) -> dict[str, Any]:
     # Verify the fingerprint at the storage boundary too. This prevents a caller
     # from persisting a candidate whose key/fingerprint do not match its links.
     expected = hashlib.sha256(
-        __import__("json").dumps(
+        json.dumps(
             evidence_ids, ensure_ascii=False, sort_keys=True,
             separators=(",", ":"), allow_nan=False,
         ).encode("utf-8")

@@ -148,3 +148,49 @@ GitHub Actions für Commit `89c8edbe838f4f4681afe59bb6959643709e4f45` ist mit Er
 
 ### Noch nicht abgenommen
 PR #6 ist ein Integrationskandidat und nicht mit einem produktionsreifen ML-Detector gleichzusetzen. Die Testdaten sind synthetisch; reale False-Positive-/False-Negative-Raten sind nicht gemessen. Leere Zeitfenster werden nicht bewertet. Ein ungewöhnliches Muster kann legitime Wartung sein; das Modell bestimmt keine Absicht. Die erste GRK-A-Codeprüfung ergab „freigabefähig mit Auflagen“; die genannten Test-/Dokumentations-/Validierungsauflagen wurden im aktuellen Kandidaten umgesetzt. Eine gezielte unabhängige Nachprüfung dieser Nacharbeiten und die bewusste PR-Merge-Entscheidung stehen noch aus.
+
+
+---
+
+## Aktueller Stand – Phase 9 Implementierungskandidat (PR #12)
+
+**Branch:** `feat/phase9-live-service`  
+**Geprüfter Kandidat:** `2a8bee3adb0d76585b73fc2c799a71ea84ac350b`  
+**Pull Request:** https://github.com/Tasseee/Sicherheitsystem/pull/12  
+**Status:** PR offen; der Kandidat ist noch nicht in `main` integriert.
+
+### Neue echte Laufzeitpipeline
+
+- `src/collector/cursor.py` liest konfigurierte Linux-Auth-Logs binär, verwendet persistente Byte-Offsets und Dateigenerationen, prüft Dateiidentität/Checkpoint, verarbeitet Rotation und speichert überlange EOF-Discard-Zustände.
+- `src/collector/service.py` bietet einen echten Poll-Dienst und CLI mit Einzelzyklus (`--once`) sowie Dauerbetrieb. Alle konfigurierten Quellen werden stabil sortiert ingestiert; bei einem Quellenfehler wird die Korrelation des gesamten Zyklus ausgelassen.
+- Nach erfolgreicher Quellverarbeitung wird eine gemeinsame UTC-Evaluation-Time aufgenommen. Sowohl die zehn YAML-Regeln als auch die zwei freigegebenen zeitlichen Korrelationsfälle verwenden diesen Zeitpunkt.
+- `src/storage/phase9.py` speichert Events, Quellpositionen, Audit, Cursor und Discard-Zustand atomar. Identischer Replay nutzt dieselbe Event-ID; Hashkonflikte und CAS-Verlust rollen den ganzen Batch zurück.
+- `src/storage/correlation.py` lädt den gesamten globalen Event-/Lookback-Bereich in einer konsistenten Read-Snapshot-Sicht. Überschrittene Event-, Kandidaten- oder Evidence-Limits führen fail-closed zu einem Capacity-Fehler.
+- Occurrence-Key und Evidence-Fingerprint sind getrennt. Wiederholte Polls legen keine zweite logische Occurrence an; neue Evidenz aktualisiert dieselbe Occurrence und ihre vollständigen Evidence-Links atomar.
+- Telegram bleibt standardmäßig deaktiviert und ist nur mit lokalen Zugangsdaten **und** `telegram_alerts: true` explizit aktiviert. Ohne persistente Outbox gibt es keine Exactly-once-Zustellung.
+- Das Dashboard enthält keinen Demo-Modus mehr. Es zeigt gespeicherte Events/Findings und tatsächliche Collector-Registrierungen/Auditdaten; es startet den Collector nicht selbst.
+
+### Zusätzliche Tests und CI
+
+Der aktuelle Kandidat deckt unter anderem Migration, Foreign Keys, atomare Ingestion, Replay, Hashkonflikt, Crash-Rollback, CAS-Verlust, partielle EOF-Zeilen, persistentes Oversize-Discard, Rotation, Copytruncate-Grenzfall, fehlende/falsche Rotationskandidaten, Zeitfenster- und Same-Timestamp-Grenzen, Cross-Host-Isolation, Fall-B-Wartungssequenzen, Late-Evidence-Updates, atomare Evidence-Rollbacks und globale Kapazitätsgrenzen ab.
+
+**CI für den Kandidaten `2a8bee3adb0d76585b73fc2c799a71ea84ac350b`:**
+- Python 3.11: **169 passed**
+- Python 3.12: **169 passed**
+- Python 3.13: **169 passed**
+- `compileall`: erfolgreich auf allen drei Versionen.
+- Streamlit-AppTest: alle sechs Seiten erfolgreich auf allen drei Versionen.
+
+Das ist eine automatisierte Testabnahme auf temporären Test-Logdateien und SQLite-Datenbanken. Sie ersetzt nicht den ersten Lauf gegen die tatsächliche, lokal konfigurierte Auth-Logdatei des Zielsystems.
+
+### Bekannte Grenzen – weiterhin ausdrücklich offen
+
+- Nur konfigurierte Linux-Auth-/Syslog-Quellen; keine Windows-/macOS-Events, Prozesse, Netzwerk-Flows oder Datei-Integritätsüberwachung.
+- Collector muss als separater Prozess gestartet werden; ein systemd-/Windows-Service-Installer fehlt.
+- Copytruncate mit identischer Dateiidentität, Dateigröße und Checkpoint kann unentdeckt bleiben.
+- Isolation Forest ist vorhanden, aber noch nicht in den Poll-Dienst integriert.
+- Telegram hat keine persistente Outbox/Retry-Queue und bleibt best-effort.
+- Keine automatische Retention/Backup-Routine.
+- Dashboard bleibt lokal und read-only; Remote-Betrieb bleibt ohne Authentifizierung gesperrt.
+
+**Review-Entscheidung:** Die CI ist grün; vor Merge ist noch der normale PR-Review-/Merge-Schritt erforderlich. Der Kandidat ist ein lokaler Linux-Auth-SOC-Prototyp und kein vollständiger oder produktionsreifer Endpoint-Schutz.

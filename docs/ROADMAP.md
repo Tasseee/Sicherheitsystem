@@ -2,7 +2,7 @@
 
 ## Zielbild
 
-Ein lokales Security Operations Center für den eigenen PC bzw. das Heimnetz. Die bestehende Pipeline bleibt erhalten:
+Ein lokales Security Operations Center für den eigenen PC bzw. das Heimnetz. Die Pipeline bleibt modular:
 
 ```text
 Collector → Normalizer → Storage → Detectors → Alerter
@@ -10,7 +10,7 @@ Collector → Normalizer → Storage → Detectors → Alerter
                                   Dashboard
 ```
 
-Der aktuelle Stand verarbeitet vor allem Authentifizierungsereignisse. Eine vollständige Überwachung von Prozessen, Netzwerk, Dateien und Betriebssystemereignissen ist noch nicht implementiert.
+Der aktuelle produktive Datenpfad im Projekt verarbeitet **konfigurierte Linux-Auth-/Syslog-Dateien**. Das Projekt ist noch kein vollständiger PC-/Endpoint-Monitor: Prozess-, Netzwerk-, Datei- und Windows-/macOS-Telemetrie sind noch nicht angeschlossen.
 
 ## Phasen
 
@@ -24,35 +24,35 @@ Der aktuelle Stand verarbeitet vor allem Authentifizierungsereignisse. Eine voll
 | 5 | Detection-Engine | YAML-Loader, Zeitfenster, Gruppierung und Finding-Erzeugung | DS-B | 🟢 Abgeschlossen |
 | 6 | Alarmierung | Optionaler Telegram-Alerter mit Secret-sicherer Fehlerbehandlung | DS-B | 🟢 Abgeschlossen |
 | 7 | Regelpaket | Zehn defensive Regeln mit positiven und negativen Regressionstests | Projektleitung | 🟢 Abgeschlossen |
-| 8 | Anomalie-Erkennung | Host-spezifischer Isolation Forest mit getrennter Baseline, Qualitäts-Gates und erklärbaren Scores (siehe [PHASE8_SPEC.md](PHASE8_SPEC.md)) | DS-B | 🟢 Abgeschlossen |
-| 9 | Zeitliche Korrelation | Zusammenhänge zwischen Login-, sudo-, Konto- und späteren Systemereignissen | DS-A | ⚪ Geplant |
+| 8 | Anomalie-Erkennung | Host-spezifischer Isolation Forest mit getrennter Baseline, Qualitäts-Gates und erklärbaren Scores | DS-B | 🟢 Abgeschlossen |
+| 9 | Dauerhafte Linux-Auth-Pipeline und zeitliche Korrelation | Persistenter Cursor, Rotation/Replay, Multi-Source-Polling, YAML- und Zeitkorrelation, idempotente Finding-Evidenz | Projektleitung | 🟡 PR #12 – CI grün, Merge ausstehend |
 | 10 | PC-/Endpoint-Telemetrie | Zusätzliche OS-Collector für Prozesse, Netzwerk, Dateien, Dienste und Systemereignisse | Projektleitung + DS-A | ⚪ Geplant |
 
 ## Aktueller Abnahmestand
 
-- Phase 0–8 sind implementiert und durch Tests bzw. CI abgedeckt.
-- Die Detection-Engine enthält zehn YAML-Regeln.
-- Detector-Eingaben werden gegen den Event-Contract validiert; doppelte Event-IDs zählen innerhalb eines `evaluate`-Aufrufs höchstens einmal.
-- `distinct_by` zählt nur Events mit einem nicht-leeren Wert; unmögliche `group_by == distinct_by`-Regeln werden abgewiesen.
-- Überlappende qualifizierende Fenster werden innerhalb eines Aufrufs zusammengeführt.
-- Phase 8 ergänzt acht feste Features in UTC-basierten 5-Minuten-Fenstern und trainiert ein getrenntes Modell je Host; Trainings- und Scoring-Daten bleiben getrennt.
-- Die Baseline benötigt mindestens 30 Fenster und mindestens drei variable Features. 30–99 Fenster gelten als `baseline_thin`, ab 100 Fenstern als `baseline_ready`; Findings aus dünnen Baselines bleiben auf Severity `low` begrenzt.
-- Leere Zeitfenster werden noch nicht bewertet. Der Prototyp leitet keine Angriffsabsicht aus einem Anomaliescore ab.
-- Die Phase-8-PR-CI war vor dem Merge auf Python 3.11, 3.12 und 3.13 mit jeweils 120 Tests erfolgreich; compileall und Streamlit-App-Smoke-Tests für alle sechs Dashboard-Seiten waren ebenfalls erfolgreich.
-- GitHub Actions führt pytest, compileall und Streamlit-App-Smoke-Tests auf Python 3.11, 3.12 und 3.13 aus.
-- Die sechs Dashboard-Seiten werden in CI mit Streamlit AppTest gestartet.
+- Phasen 0–8 sind in `main` integriert.
+- Die zehn YAML-Detection-Regeln bleiben Bestandteil der bestehenden Detection Engine.
+- Phase 8 enthält acht feste Features in UTC-basierten 5-Minuten-Fenstern, getrennte Baselines pro Host und Qualitäts-Gates. Der Isolation Forest ist derzeit noch **nicht** in den neuen Poll-Dienst integriert.
+- Der Phase-9-Implementierungskandidat liegt in [PR #12](https://github.com/Tasseee/Sicherheitsystem/pull/12). Die dazugehörige Spezifikation wurde zuvor unabhängig von GRK-A und GRK-B freigegeben.
+- PR #12 ergänzt den echten Linux-Auth-Collector mit persistentem Byte-Cursor, Dateigenerationen, Rotation, Replay-Schutz, überlangen Zeilen mit persistentem Discard-Zustand und atomaren Ingestion-Transaktionen.
+- Der Poll-Dienst verarbeitet konfigurierte Quellen in stabiler Reihenfolge. Erst wenn alle Quellen erfolgreich abgearbeitet sind, verwendet er eine gemeinsame UTC-Evaluation-Time für YAML- und zeitliche Detectors.
+- Die beiden zeitlichen Phase-9-Fälle sind: mindestens fünf fehlgeschlagene Logins mit anschließendem Erfolg für denselben Host/Benutzer innerhalb von 300 Sekunden; sowie sudo-Aktivität mit anschließender Kontoanlage auf demselben Host innerhalb von 600 Sekunden. Severity für Fall B bleibt bewusst auf `low` begrenzt.
+- Findings werden über Occurrence-Key und Evidence-Fingerprint idempotent gespeichert. Geänderte Evidenz ersetzt die vollständigen Evidence-Links in einer SQLite-Transaktion.
+- Ressourcenlimits gelten fail-closed über Event-Menge, Kandidaten und Evidence-Links. Ein Limitfehler führt nicht zu Teil-Findings.
+- Der Demo-Modus wurde aus dem Dashboard entfernt. Die Oberfläche zeigt echte gespeicherte Events, Findings und Collector-Auditdaten; sie erzeugt keine erfundenen Beispielereignisse.
+- **CI für den aktuellen PR-Head `2a8bee3adb0d76585b73fc2c799a71ea84ac350b`: 169 Tests auf Python 3.11, 3.12 und 3.13 erfolgreich; compileall und Streamlit-Smoke-Test aller sechs Seiten ebenfalls erfolgreich.** Neuere Änderungen können eine neue CI-Abnahme erfordern.
+- GitHub Actions führt pytest, compileall und Streamlit-AppTest für die sechs Dashboard-Seiten in der Python-Matrix aus.
 
-## Querschnittsarbeit vor Dauerbetrieb
+## Querschnittsarbeit und Betriebsgrenzen
 
-Diese Punkte sind nicht durch die abgeschlossenen Modulphasen automatisch erledigt:
-
-1. **Collector-Dauerbetrieb:** Der Collector liest derzeit einen Snapshot der letzten N Zeilen. Kontinuierliches Tailen, persistente Offsets, Rotationserkennung und Replay fehlen.
-2. **Orchestrierung:** Es gibt noch keinen permanenten Worker/Scheduler, der Collector, Storage, Detectors und Alerter als dauerhafte Pipeline ausführt.
-3. **Persistente Idempotenz:** Detector-Deduplizierung gilt nur innerhalb eines Aufrufs. Ein stabiler Quell-Cursor und ein persistenter Finding-Idempotenzschlüssel fehlen.
-4. **SQLite-Schreibstrategie:** WAL und Busy-Timeout helfen bei Konkurrenz, ersetzen aber kein definiertes Single-Writer-/Queue-/Retry-Modell.
-5. **Alert-Outbox:** Telegram-Zustellungen haben noch keine persistente Outbox, Retry-Queue oder Zustellhistorie.
+1. **Collector-Dauerbetrieb:** Der neue Poll-Dienst kann Linux-Auth-Logs fortlaufend per Polling verarbeiten. Er muss als separater Prozess gestartet werden; das Dashboard startet ihn nicht. Ein systemd-/Windows-Service-Paket ist noch nicht enthalten.
+2. **Unterstützte Quellen:** Der aktuelle Dienst liest konfigurierte Linux-Auth-/Syslog-Dateien wie `/var/log/auth.log` oder `/var/log/secure`. Windows Event Log, macOS Unified Logging, journald/auditd sowie Prozess-, Netzwerk- und Datei-Telemetrie sind noch nicht integriert.
+3. **Copytruncate:** Ein Copytruncate-Fall, der Dateiidentität, Größe und geprüften Checkpoint unverändert erscheinen lässt, bleibt technisch nicht zuverlässig erkennbar. Diese Grenze ist dokumentiert.
+4. **SQLite-Parallelität:** Der MVP erwartet einen aktiven Ingestion-Worker pro `source_id`. Cursor-CAS und `BEGIN IMMEDIATE` verhindern partielle/konkurrierende Cursor-Commits; es gibt aber keinen globalen verteilten Worker-Lease-Manager.
+5. **Alert-Outbox:** Telegram ist explizit opt-in und best-effort. Ohne persistente Outbox gibt es keine Exactly-once-Zustellung und bei einem Prozessabbruch zwischen DB-Commit und Versand kann eine Benachrichtigung verloren gehen.
 6. **Dashboard-Zugriff:** Das Dashboard ist lokal und read-only. Remote-Betrieb bleibt bis zur Authentifizierung und Zugriffsbeschränkung ausdrücklich gesperrt.
-7. **Datenaufbewahrung:** Aufbewahrungsfrist, Bereinigung und getesteter Backup-/Restore-Ablauf sind noch festzulegen.
+7. **Datenaufbewahrung:** Phase 9 führt keine automatische Retention oder Bereinigung ein. Aufbewahrungsfrist, sichere Löschung und getesteter Backup-/Restore-Ablauf sind vor längerem Dauerbetrieb festzulegen.
+8. **Anomalieerkennung:** Isolation Forest ist als Modul vorhanden, wird aber noch nicht vom Poll-Dienst trainiert oder gescort. Eine spätere Integration braucht eine echte Baseline- und Coverage-Strategie, statt leere Zeitfenster zu erfinden.
 
 ## PC-weite Überwachung – geplante Erweiterung
 
@@ -68,16 +68,18 @@ Vor Umsetzung werden pro Betriebssystem Berechtigungen, Datenschutz, Speicherbed
 
 ## Statusdefinition
 
-- 🟢 **Abgeschlossen:** Implementiert und durch passende Tests/CI geprüft.
-- 🟡 **Beauftragt / in Arbeit:** Aufgabe hat einen Owner; die Integration und Abnahme stehen noch aus.
+- 🟢 **Abgeschlossen:** Implementiert, integriert und durch passende Tests/CI geprüft.
+- 🟡 **In Arbeit / Review:** Implementierung oder Integration läuft; Merge/Abnahme steht noch aus.
 - ⚪ **Geplant:** Noch nicht begonnen.
 
 ## Nächste Schritte
 
-1. Phase 8.1 vormerken: optionale Null-Fenster nur mit verlässlichem Collector-Coverage-/Watermark-Signal.
-2. Danach Phase 9 planen: Ereigniszeit, Fenster, Cursor und Idempotenz sauber definieren.
-3. Parallel als separates Arbeitspaket den Collector-Dauerbetrieb konzipieren, ohne das Event-Schema unkoordiniert zu ändern.
+1. PR #12 reviewen und nach grüner CI in `main` integrieren.
+2. Den Collector mit der echten lokalen Linux-Auth-Logdatei des Zielsystems testen; Leserechte, Logformat und Rotation des konkreten Systems prüfen.
+3. Den Poll-Dienst als optionalen lokalen Service (z. B. systemd auf Linux) paketieren und einen sicheren Status-/Stop-Prozess ergänzen.
+4. Danach die Isolation-Forest-Baseline kontrolliert in den Poll-Zyklus integrieren.
+5. Anschließend Phase 10 für zusätzliche Endpoint-Collector planen, beginnend mit einer klar ausgewählten Zielplattform.
 
-## Detector-Suppression – Follow-up
+## Detector-Suppression – abgeschlossener Follow-up
 
-Ein partieller Überlappungsfall zwischen IP-basiertem Bruteforce und konto-weiten Fehlversuchen wurde durch Entfernen der Suppressoren von `repeated_failures_same_account` behoben. Beide Detection-Dimensionen können nun parallel Findings erzeugen. Fehlende Gruppierungswerte verhindern weiterhin die jeweilige Korrelation, bleiben aber in der Event-ID-Baseline sichtbar. Neue Regressionstests decken diese Verträge ab.
+Ein partieller Überlappungsfall zwischen IP-basiertem Bruteforce und konto-weiten Fehlversuchen wurde durch Entfernen der Suppressoren von `repeated_failures_same_account` behoben. Beide Detection-Dimensionen können parallel Findings erzeugen. Fehlende Gruppierungswerte verhindern weiterhin die jeweilige Korrelation, bleiben aber in der Event-ID-Baseline sichtbar. Regressionstests decken diese Verträge ab.
