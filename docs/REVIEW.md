@@ -2,13 +2,12 @@
 
 ## Abnahmestand
 
-Geprüfter Repository-Stand: `main`  
-Aktueller Dokumentationsstand: Commit `7dfae8b71dd5651ccc2d5cd3d775471c26d4a82d`  
-Detector-Härtung: Commit `bf855a76ee793a7b3ccef3c2713e15d117559055`
+Geprüfter Repository-Stand: Commit `89c8edbe838f4f4681afe59bb6959643709e4f45` auf `main`  
+Letzte Detector-Härtung: Commit `89c8edbe838f4f4681afe59bb6959643709e4f45`
 
-**Automatisierte Abdeckung:** 75 pytest-Fälle, GitHub-Actions-Matrix für Python 3.11, 3.12 und 3.13. Die CI führt zusätzlich `compileall` und Streamlit-AppTest für alle sechs Dashboard-Seiten aus. Der zuletzt geprüfte Workflow-Lauf für den aktuellen Dokumentationsstand ist erfolgreich.
+**Automatisierte Abdeckung:** 80 pytest-Fälle, GitHub-Actions-Matrix für Python 3.11, 3.12 und 3.13. Die CI führt zusätzlich `compileall` und Streamlit-AppTest für alle sechs Dashboard-Seiten aus. Der Detector-Fix und alle zugehörigen Prüfungen sind auf allen drei Python-Versionen erfolgreich.
 
-Workflow: https://github.com/Tasseee/Sicherheitsystem/actions/runs/51784005696
+Workflow: https://github.com/Tasseee/Sicherheitsystem/actions/runs/51784483018
 
 ## Collector – `src/collector/auth_log.py`
 
@@ -116,3 +115,8 @@ Ein GRK-B-Edge-Case-Review hat auf eine partielle Überlappung zwischen Quell-IP
 Fehlende oder leere `src_ip`-/`user`-Werte werden absichtlich nicht zu einer gemeinsamen Null-Gruppe zusammengefasst. Sie verhindern damit die entsprechende IP-/Benutzer-Korrelation, bleiben aber über die Event-ID-basierte Low-Baseline einzeln sichtbar. Das ist ein Datenqualitäts-/Korrelationslimit und kein stilles vollständiges Verwerfen des Events.
 
 Zusätzliche Regressionen decken fehlende bzw. leere Quell-IP und Benutzerkennung sowie die partielle Cluster-Überlappung ab. Der CI-Lauf für den neuen Commit ist maßgeblich für die Abnahme.
+
+
+### CI-Abnahme – partieller Suppression-Fix
+
+GitHub Actions für Commit `89c8edbe838f4f4681afe59bb6959643709e4f45` ist mit Erfolg abgeschlossen. Python 3.11, 3.12 und 3.13 haben jeweils pytest, compileall und den Smoke-Test aller sechs Dashboard-Seiten erfolgreich abgeschlossen. Die Testsuite umfasst 80 Fälle einschließlich Parameter-Varianten.
