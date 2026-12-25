@@ -23,3 +23,6 @@ config/sources.yaml
 
 # Local SQLite backups (contain security-sensitive events)
 backups/
+
+# Local Windows Event Log channel configuration
+config/windows-sources.yaml
