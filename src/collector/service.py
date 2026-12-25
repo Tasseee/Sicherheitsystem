@@ -289,7 +289,9 @@ def poll_once(
         )
         events = [Event.from_dict(item["event"]) for item in stored_events]
         rules = load_rules(DEFAULT_RULES)
-        yaml_candidates = evaluate_candidates(events, rules)
+        yaml_candidates = evaluate_candidates(
+            events, rules, evaluation_time_utc=evaluation_time
+        )
         temporal_candidates = correlate_events(
             stored_events,
             evaluation_time,

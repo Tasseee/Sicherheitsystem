@@ -171,10 +171,20 @@ def _is_global_ip(value: str | None) -> bool:
         return False
 
 
-def _finding(rule: dict, event_count: int) -> Finding:
+def _finding(
+    rule: dict,
+    event_count: int,
+    detected_at: datetime | None = None,
+) -> Finding:
+    if detected_at is None:
+        detected_value = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    else:
+        if detected_at.tzinfo is None or detected_at.utcoffset() is None:
+            raise ValueError("detected_at must be timezone-aware")
+        detected_value = detected_at.astimezone(timezone.utc).isoformat()
     finding = Finding(
         rule_id=rule["id"],
-        detected_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        detected_at=detected_value,
         severity=rule["severity"],
         description=rule["description"],
         event_count=event_count,
@@ -188,6 +198,7 @@ def _rule_candidate(
     group_by: str | None,
     group_value: str,
     cluster: list[tuple[int, Event, dict, datetime]],
+    detected_at: datetime | None,
 ) -> RuleFindingCandidate:
     """Creates a stable candidate anchored to the first event in a cluster."""
     evidence_ids = tuple(sorted({item[1].id for item in cluster}))
@@ -212,7 +223,7 @@ def _rule_candidate(
         separators=(",", ":"), allow_nan=False,
     ).encode("utf-8")
     occurrence_key = hashlib.sha256(occurrence_bytes).hexdigest()
-    finding = _finding(rule, len(evidence_ids))
+    finding = _finding(rule, len(evidence_ids), detected_at)
     return RuleFindingCandidate(
         finding=finding,
         occurrence_key=occurrence_key,
@@ -223,7 +234,9 @@ def _rule_candidate(
 
 
 def evaluate_candidates(
-    events: Iterable[Event], rules: list[dict]
+    events: Iterable[Event],
+    rules: list[dict],
+    evaluation_time_utc: datetime | None = None,
 ) -> list[RuleFindingCandidate]:
     """Wendet Regeln an und fasst überlappende Fenster pro Gruppe zusammen.
 
@@ -233,6 +246,11 @@ def evaluate_candidates(
     Die Deduplizierung gilt nur innerhalb dieses Aufrufs; persistente Idempotenz
     benötigt später einen Scheduler-/Storage-Cursor.
     """
+    if evaluation_time_utc is not None and (
+        evaluation_time_utc.tzinfo is None or evaluation_time_utc.utcoffset() is None
+    ):
+        raise ValueError("evaluation_time_utc must be timezone-aware")
+
     prepared: list[tuple[int, Event, dict, datetime]] = []
     seen_event_ids: set[str] = set()
     for index, event in enumerate(events):
@@ -307,7 +325,9 @@ def evaluate_candidates(
                 if active_start is None:
                     return
                 cluster = group[active_start:active_end + 1]
-                candidates.append(_rule_candidate(rule, group_by, group_value, cluster))
+                candidates.append(
+                    _rule_candidate(rule, group_by, group_value, cluster, evaluation_time_utc)
+                )
                 rule_coverage.update(item[0] for item in cluster)
                 active_start = None
                 active_end = -1
