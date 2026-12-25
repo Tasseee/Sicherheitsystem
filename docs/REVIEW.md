@@ -155,7 +155,7 @@ PR #6 ist ein Integrationskandidat und nicht mit einem produktionsreifen ML-Dete
 ## Aktueller Stand – Phase 9 Implementierungskandidat (PR #12)
 
 **Branch:** `feat/phase9-live-service`  
-**Geprüfter Kandidat:** `2a8bee3adb0d76585b73fc2c799a71ea84ac350b`  
+**Geprüfter Kandidat:** `c0e1f8c118639f9abd7e8e7d06676afff6316a4a`  
 **Pull Request:** https://github.com/Tasseee/Sicherheitsystem/pull/12  
 **Status:** PR offen; der Kandidat ist noch nicht in `main` integriert.
 
@@ -163,6 +163,7 @@ PR #6 ist ein Integrationskandidat und nicht mit einem produktionsreifen ML-Dete
 
 - `src/collector/cursor.py` liest konfigurierte Linux-Auth-Logs binär, verwendet persistente Byte-Offsets und Dateigenerationen, prüft Dateiidentität/Checkpoint, verarbeitet Rotation und speichert überlange EOF-Discard-Zustände.
 - `src/collector/service.py` bietet einen echten Poll-Dienst und CLI mit Einzelzyklus (`--once`) sowie Dauerbetrieb. Alle konfigurierten Quellen werden stabil sortiert ingestiert; bei einem Quellenfehler wird die Korrelation des gesamten Zyklus ausgelassen.
+- Poll-Ergebniszähler und Audit berücksichtigen Events aus aktiven und draining/rotierten Dateigenerationen gemeinsam; der aktive Byte-Offset bleibt separat ausgewiesen.
 - Nach erfolgreicher Quellverarbeitung wird eine gemeinsame UTC-Evaluation-Time aufgenommen. Sowohl die zehn YAML-Regeln als auch die zwei freigegebenen zeitlichen Korrelationsfälle verwenden diesen Zeitpunkt.
 - `src/storage/phase9.py` speichert Events, Quellpositionen, Audit, Cursor und Discard-Zustand atomar. Identischer Replay nutzt dieselbe Event-ID; Hashkonflikte und CAS-Verlust rollen den ganzen Batch zurück.
 - `src/storage/correlation.py` lädt den gesamten globalen Event-/Lookback-Bereich in einer konsistenten Read-Snapshot-Sicht. Überschrittene Event-, Kandidaten- oder Evidence-Limits führen fail-closed zu einem Capacity-Fehler.
@@ -174,10 +175,10 @@ PR #6 ist ein Integrationskandidat und nicht mit einem produktionsreifen ML-Dete
 
 Der aktuelle Kandidat deckt unter anderem Migration, Foreign Keys, atomare Ingestion, Replay, Hashkonflikt, Crash-Rollback, CAS-Verlust, partielle EOF-Zeilen, persistentes Oversize-Discard, Rotation, Copytruncate-Grenzfall, fehlende/falsche Rotationskandidaten, Zeitfenster- und Same-Timestamp-Grenzen, Cross-Host-Isolation, Fall-B-Wartungssequenzen, Late-Evidence-Updates, atomare Evidence-Rollbacks und globale Kapazitätsgrenzen ab.
 
-**CI für den Kandidaten `2a8bee3adb0d76585b73fc2c799a71ea84ac350b`:**
-- Python 3.11: **169 passed**
-- Python 3.12: **169 passed**
-- Python 3.13: **169 passed**
+**CI für den Kandidaten `c0e1f8c118639f9abd7e8e7d06676afff6316a4a`:**
+- Python 3.11: **170 passed**
+- Python 3.12: **170 passed**
+- Python 3.13: **170 passed**
 - `compileall`: erfolgreich auf allen drei Versionen.
 - Streamlit-AppTest: alle sechs Seiten erfolgreich auf allen drei Versionen.
 

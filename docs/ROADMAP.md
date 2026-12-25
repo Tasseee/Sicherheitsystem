@@ -40,7 +40,7 @@ Der aktuelle produktive Datenpfad im Projekt verarbeitet **konfigurierte Linux-A
 - Findings werden über Occurrence-Key und Evidence-Fingerprint idempotent gespeichert. Geänderte Evidenz ersetzt die vollständigen Evidence-Links in einer SQLite-Transaktion.
 - Ressourcenlimits gelten fail-closed über Event-Menge, Kandidaten und Evidence-Links. Ein Limitfehler führt nicht zu Teil-Findings.
 - Der Demo-Modus wurde aus dem Dashboard entfernt. Die Oberfläche zeigt echte gespeicherte Events, Findings und Collector-Auditdaten; sie erzeugt keine erfundenen Beispielereignisse.
-- **CI für den aktuellen PR-Head `2a8bee3adb0d76585b73fc2c799a71ea84ac350b`: 169 Tests auf Python 3.11, 3.12 und 3.13 erfolgreich; compileall und Streamlit-Smoke-Test aller sechs Seiten ebenfalls erfolgreich.** Neuere Änderungen können eine neue CI-Abnahme erfordern.
+- **CI für den aktuellen PR-Head `c0e1f8c118639f9abd7e8e7d06676afff6316a4a`: 170 Tests auf Python 3.11, 3.12 und 3.13 erfolgreich; compileall und Streamlit-Smoke-Test aller sechs Seiten ebenfalls erfolgreich.** Neuere Änderungen können eine neue CI-Abnahme erfordern.
 - GitHub Actions führt pytest, compileall und Streamlit-AppTest für die sechs Dashboard-Seiten in der Python-Matrix aus.
 
 ## Querschnittsarbeit und Betriebsgrenzen
