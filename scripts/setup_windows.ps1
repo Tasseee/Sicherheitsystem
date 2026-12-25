@@ -8,17 +8,31 @@ Set-Location $ProjectRoot
 
 if ($env:OS -ne "Windows_NT") { throw "Dieses Installationsskript benötigt Windows." }
 
-$PythonCommand = Get-Command python -ErrorAction SilentlyContinue
-if (-not $PythonCommand) {
-    throw "Python 3.11 oder neuer wurde nicht gefunden. Installiere Python von python.org und aktiviere 'Add Python to PATH'."
+$PythonArguments = @()
+$PythonCommand = Get-Command py -ErrorAction SilentlyContinue
+if ($PythonCommand) {
+    foreach ($version in @("3.13", "3.12", "3.11")) {
+        & $PythonCommand.Source "-$version" -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
+        if ($LASTEXITCODE -eq 0) {
+            $PythonArguments = @("-$version")
+            break
+        }
+    }
+    if ($PythonArguments.Count -eq 0) { $PythonCommand = $null }
 }
-& $PythonCommand.Source -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
-if ($LASTEXITCODE -ne 0) { throw "Mini-SOC benötigt Python 3.11 oder neuer." }
+if (-not $PythonCommand) {
+    $PythonCommand = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $PythonCommand) {
+        throw "Python 3.11 oder neuer wurde nicht gefunden. Installiere Python von python.org und aktiviere 'Add Python to PATH'."
+    }
+    & $PythonCommand.Source -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
+    if ($LASTEXITCODE -ne 0) { throw "Mini-SOC benötigt Python 3.11 oder neuer." }
+}
 
 $VenvPython = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $VenvPython)) {
     Write-Host "[1/7] Erstelle lokale Python-Umgebung..."
-    & $PythonCommand.Source -m venv (Join-Path $ProjectRoot ".venv")
+    & $PythonCommand.Source @PythonArguments -m venv (Join-Path $ProjectRoot ".venv")
     if ($LASTEXITCODE -ne 0) { throw "Virtuelle Umgebung konnte nicht erstellt werden." }
 } else {
     Write-Host "[1/7] Vorhandene Python-Umgebung wird verwendet."
@@ -73,14 +87,13 @@ if (-not $SkipAutostart) {
 
     $DashboardReady = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
-        $client = New-Object System.Net.Sockets.TcpClient
         try {
-            $client.Connect("127.0.0.1", 8501)
-            $DashboardReady = $true
-            $client.Close()
-            break
+            $response = Invoke-WebRequest -Uri "http://127.0.0.1:8501/_stcore/health" -UseBasicParsing -TimeoutSec 2
+            if ($response.StatusCode -eq 200) {
+                $DashboardReady = $true
+                break
+            }
         } catch {
-            $client.Close()
             Start-Sleep -Seconds 1
         }
     }
