@@ -157,3 +157,53 @@ def test_yaml_occurrence_candidate_has_stable_evidence_identity(tmp_db, tmp_path
     assert [item.evidence_fingerprint for item in first] == [
         item.evidence_fingerprint for item in second
     ]
+
+
+
+def test_late_evidence_updates_yaml_occurrence_without_creating_a_second_one(tmp_db, tmp_path):
+    log_path = tmp_path / "auth.log"
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    lines = []
+    for seconds_before in (55, 45, 35, 25, 15, 5):
+        lines.append(_auth_line(
+            now - timedelta(seconds=seconds_before),
+            "Failed password for root from 8.8.8.8 port 22 ssh2",
+        ))
+    log_path.write_bytes(b"".join(lines))
+    source = _source("yaml-late-evidence", log_path)
+
+    first = poll_once([source])
+    assert first["ok"] is True
+    yaml_key = "ssh_bruteforce"
+    first_occurrences = [
+        item for item in phase9.get_recent_audit_entries(20)
+        if item["event_type"] == "correlation_success"
+    ]
+    assert first_occurrences
+    with db._get_conn() as connection:
+        before = connection.execute(
+            "SELECT occurrence_key, evidence_fingerprint, finding_id "
+            "FROM finding_occurrences WHERE rule_id=?",
+            (yaml_key,),
+        ).fetchall()
+    assert len(before) >= 1
+    old_ids = {row["occurrence_key"] for row in before}
+
+    # Add an earlier event inside the same detection cluster. The end/trigger
+    # event remains stable, so the existing logical occurrence must be updated.
+    earlier = _auth_line(
+        now - timedelta(seconds=59),
+        "Failed password for root from 8.8.8.8 port 22 ssh2",
+    )
+    log_path.write_bytes(earlier + log_path.read_bytes())
+    second = poll_once([source])
+    assert second["ok"] is True
+
+    with db._get_conn() as connection:
+        after = connection.execute(
+            "SELECT occurrence_key, evidence_fingerprint, finding_id "
+            "FROM finding_occurrences WHERE rule_id=?",
+            (yaml_key,),
+        ).fetchall()
+    assert {row["occurrence_key"] for row in after} == old_ids
+    assert {row["finding_id"] for row in after} == {row["finding_id"] for row in before}

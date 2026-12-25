@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -624,8 +625,13 @@ def status_page(
     with right:
         _status_card("Detection Engine", "Regeln geladen" if rule_count else "Regeln nicht verfügbar", "YAML-Regeln können von der Oberfläche geladen und angezeigt werden.", "#4adea0" if rule_count else "#ff6b7a")
         _status_card("Anomalieerkennung", "Modul vorhanden", "Isolation Forest ist ein separater Scoring-Baustein und läuft noch nicht als dauerhafte Pipeline.", "#56c5f5")
-        telegram = bool(os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"))
-        _status_card("Telegram Alerter", "Zugangsdaten vorhanden" if telegram else "Optional / nicht konfiguriert", "Die tatsächliche Zustellung wird hier nicht getestet.", "#4adea0" if telegram else "#899bb0")
+        telegram = telegram_delivery_enabled()
+        _status_card(
+            "Telegram Alerter",
+            "Explizit aktiviert" if telegram else "Deaktiviert",
+            "Versand läuft nur mit Zugangsdaten und telegram_alerts: true in config/sources.yaml.",
+            "#4adea0" if telegram else "#899bb0",
+        )
 
     st.subheader("Konfigurierte Logquellen")
     if not log_sources:
@@ -685,10 +691,21 @@ def status_page(
         st.markdown(f"**{icon} {title}**  \n{description}")
 
 
+def telegram_delivery_enabled() -> bool:
+    """Return true only when both credentials and explicit local opt-in exist."""
+    if not all(os.environ.get(key) for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")):
+        return False
+    config_path = ROOT / "config" / "sources.yaml"
+    try:
+        with config_path.open("r", encoding="utf-8") as handle:
+            config = yaml.safe_load(handle)
+    except (OSError, yaml.YAMLError):
+        return False
+    return isinstance(config, dict) and config.get("telegram_alerts") is True
+
+
 def info_page(rule_count: int) -> None:
-    telegram_configured = all(
-        os.environ.get(key) for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
-    )
+    telegram_configured = telegram_delivery_enabled()
     st.subheader("Konfiguration")
     left, right = st.columns(2)
     with left:
