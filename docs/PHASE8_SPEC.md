@@ -60,7 +60,7 @@ Es dürfen keine Inhalte aus `raw` als zusätzliche Features geparst werden. Das
 3. Baseline-Fenster müssen zeitlich vor den zugehörigen Scoring-Fenstern liegen. Überlappende oder zeitlich rückwärts laufende Eingaben sind abzulehnen.
 4. Mindestmenge: **30 gültige, nicht-leere Baseline-Fenster je Host**. Bei Unterschreitung darf für diesen Host kein Anomalie-Finding erzeugt werden. Der Zustand „Baseline unzureichend“ soll für Aufrufer erkennbar sein.
 5. Mindestmenge ist nur ein Sicherheits-Gate, keine statistische Garantie für eine repräsentative Baseline.
-6. Isolation Forest muss einen festen `random_state=42` verwenden. Ein optionaler `contamination`-Parameter muss validiert und dokumentiert sein; Startwert ist `0.05`.
+6. Isolation Forest muss einen festen `random_state=42` verwenden. Ein optionaler `contamination`-Parameter muss validiert und dokumentiert sein; Startwert ist `0.05`. Bei scikit-learn steuert `contamination` den aus den Trainings-Scores abgeleiteten Entscheidungs-Offset (erwarteter Ausreißeranteil in der Trainings-Baseline); der Wert ist **keine** Wahrscheinlichkeit für einen Angriff oder für die Richtigkeit eines Findings.
 7. Feature-Reihenfolge, Fensterbildung und Scoring müssen deterministisch sein. Derselbe Input und dieselben Parameter müssen dieselben Ergebnisse liefern.
 8. Ungültige Parameter (z. B. Fensterdauer <= 0, contamination außerhalb `(0, 0.5]`) müssen früh mit einer verständlichen Exception abgewiesen werden.
 
