@@ -210,6 +210,7 @@ ACTIONS = {
     "powershell_script_block": "📜 PowerShell-Script-Block",
     "service_installed": "🧩 Dienst installiert",
     "network_connection_blocked": "🧱 Verbindung blockiert",
+    "log_cleared": "🧹 Ereignisprotokoll geleert",
     "unknown": "❔ Unbekanntes Event",
 }
 WHY = {
@@ -222,6 +223,7 @@ WHY = {
     "powershell_script_block": "Script-Block-Ereignisse zeigen PowerShell-Aktivität; der gespeicherte Event enthält bewusst keinen Skriptinhalt.",
     "service_installed": "Neue Dienste können legitime Installationen sein, sollten bei unerwartetem Auftreten aber geprüft werden.",
     "network_connection_blocked": "Windows hat eine Verbindung blockiert. Das kann normal sein; prüfe Ziel, Richtung und Programm nur im Kontext.",
+    "log_cleared": "Ein Windows-Ereignisprotokoll wurde geleert. Besonders das Security-Protokoll sollte bei unerwartetem Auftreten untersucht werden.",
 }
 TITLES = {
     "ssh_bruteforce": "SSH-Passwortraten",
@@ -237,6 +239,8 @@ TITLES = {
     "windows_service_installed": "Windows-Dienst installiert",
     "windows_powershell_script_block_burst": "PowerShell-Script-Block-Flut",
     "windows_blocked_connection_burst": "Viele blockierte Verbindungen",
+    "windows_security_log_cleared": "Security-Protokoll geleert",
+    "windows_system_log_cleared": "System-Protokoll geleert",
 }
 PAGES = {
     "Übersicht": ("⌂", "Lagebild", "Die wichtigsten Zahlen und die letzten Aktivitäten auf einen Blick."),
@@ -375,7 +379,7 @@ def overview_page(events: list[dict], findings: list[dict]) -> None:
             for key in (
                 "login_failed", "login_success", "sudo_command", "user_added",
                 "process_start", "powershell_process_start", "powershell_script_block",
-                "service_installed", "network_connection_blocked", "unknown",
+                "service_installed", "network_connection_blocked", "log_cleared", "unknown",
             )
             if actions[key]
         ]

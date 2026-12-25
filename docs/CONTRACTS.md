@@ -1,6 +1,6 @@
 # Mini-SOC – Interface-Vertrag
 
-Version: 1.3 – additive Windows-Action für opt-in Blocked-Connection-Events; umgesetzt durch src/normalizer/schema.py.
+Version: 1.4 – additive Windows-Actions für blockierte Verbindungen und geleerte Ereignisprotokolle; umgesetzt durch src/normalizer/schema.py.
 
 ## Event-Schema
 
@@ -13,7 +13,7 @@ Version: 1.3 – additive Windows-Action für opt-in Blocked-Connection-Events; 
 | source | str | Ja | Quelle, z. B. ssh |
 | host | str | Ja | Hostname aus dem Log |
 | action | str | Ja | Wert aus EventAction |
-| raw | str | Ja | Ursprüngliche Logzeile ohne Zeilenabschluss |
+| raw | str | Ja | Quellzeile oder datenschutzreduzierte Quellmetadaten ohne Zeilenabschluss |
 | user | Optional[str] | Nein | Betroffener Benutzer oder null |
 | src_ip | Optional[str] | Nein | Quell-IP oder null |
 
@@ -47,9 +47,10 @@ EventAction erlaubt exakt:
 - powershell_script_block
 - service_installed
 - network_connection_blocked
+- log_cleared
 - unknown
 
-Für Windows-Prozess-, PowerShell- und Dienst-Ereignisse enthält das Feld **raw** bewusst nur reduzierte Metadaten. CommandLine, ImagePath und ScriptBlockText werden nicht persistiert, da sie Tokens, Skriptinhalte oder personenbezogene Daten enthalten können. Für das optionale Event 5157 werden nur Programm-Basisname, Richtung, Protokoll und Endpunkte persistiert; vollständiger Programmpfad, Prozess-ID und Filterdetails bleiben außen vor.
+Für Windows-Prozess-, PowerShell- und Dienst-Ereignisse enthält das Feld **raw** bewusst nur reduzierte Metadaten. CommandLine, ImagePath und ScriptBlockText werden nicht persistiert, da sie Tokens, Skriptinhalte oder personenbezogene Daten enthalten können. Für das optionale Event 5157 werden nur Programm-Basisname, Richtung, Protokoll und Endpunkte persistiert; vollständiger Programmpfad, Prozess-ID und Filterdetails bleiben außen vor. Windows-Log-Clear-Events 1102 (Security) und 104 (System) werden als `log_cleared` klassifiziert; gespeicherte Rohmetadaten enthalten nur Event-ID und Kanal, keine Benutzer-, Domänen- oder Backup-Pfadfelder.
 
 Interne Parserergebnisse werden vor der Ausgabe auf diese Werte abgebildet. invalid_user ist kein kanonischer Action-Wert.
 
