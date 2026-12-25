@@ -276,6 +276,7 @@ def poll_once(
 
     # One single evaluation time is captured only after every source completed.
     evaluation_time = datetime.now(timezone.utc)
+    evaluation_us = db._timestamp_us(evaluation_time.isoformat())
     load_start_us = evaluation_us - (horizon_seconds + 600) * 1_000_000
 
     try:
