@@ -157,7 +157,7 @@ PR #6 ist ein Integrationskandidat und nicht mit einem produktionsreifen ML-Dete
 **Branch:** `feat/phase9-live-service`  
 **Geprüfter Kandidat:** `c0e1f8c118639f9abd7e8e7d06676afff6316a4a`  
 **Pull Request:** https://github.com/Tasseee/Sicherheitsystem/pull/12  
-**Status:** PR offen; der Kandidat ist noch nicht in `main` integriert.
+**Status:** PR #12 wurde gemergt und ist in `main` integriert. Merge-Commit: `c535c0b1dc31f3c3c974328f6890bde782c68772`.
 
 ### Neue echte Laufzeitpipeline
 
@@ -194,4 +194,4 @@ Das ist eine automatisierte Testabnahme auf temporären Test-Logdateien und SQLi
 - Keine automatische Retention/Backup-Routine.
 - Dashboard bleibt lokal und read-only; Remote-Betrieb bleibt ohne Authentifizierung gesperrt.
 
-**Review-Entscheidung:** Die CI ist grün; vor Merge ist noch der normale PR-Review-/Merge-Schritt erforderlich. Der Kandidat ist ein lokaler Linux-Auth-SOC-Prototyp und kein vollständiger oder produktionsreifer Endpoint-Schutz.
+**Review-Entscheidung:** Die PR- und Nach-Merge-CI sind grün. Phase 9 ist technisch integriert; der erste Lauf gegen die tatsächliche lokale Linux-Auth-Logdatei des Zielsystems steht noch aus. Der Kandidat ist ein lokaler Linux-Auth-SOC-Prototyp und kein vollständiger oder produktionsreifer Endpoint-Schutz.

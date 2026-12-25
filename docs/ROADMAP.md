@@ -25,7 +25,7 @@ Der aktuelle produktive Datenpfad im Projekt verarbeitet **konfigurierte Linux-A
 | 6 | Alarmierung | Optionaler Telegram-Alerter mit Secret-sicherer Fehlerbehandlung | DS-B | 🟢 Abgeschlossen |
 | 7 | Regelpaket | Zehn defensive Regeln mit positiven und negativen Regressionstests | Projektleitung | 🟢 Abgeschlossen |
 | 8 | Anomalie-Erkennung | Host-spezifischer Isolation Forest mit getrennter Baseline, Qualitäts-Gates und erklärbaren Scores | DS-B | 🟢 Abgeschlossen |
-| 9 | Dauerhafte Linux-Auth-Pipeline und zeitliche Korrelation | Persistenter Cursor, Rotation/Replay, Multi-Source-Polling, YAML- und Zeitkorrelation, idempotente Finding-Evidenz | Projektleitung | 🟡 PR #12 – CI grün, Merge ausstehend |
+| 9 | Dauerhafte Linux-Auth-Pipeline und zeitliche Korrelation | Persistenter Cursor, Rotation/Replay, Multi-Source-Polling, YAML- und Zeitkorrelation, idempotente Finding-Evidenz | Projektleitung | 🟢 Abgeschlossen |
 | 10 | PC-/Endpoint-Telemetrie | Zusätzliche OS-Collector für Prozesse, Netzwerk, Dateien, Dienste und Systemereignisse | Projektleitung + DS-A | ⚪ Geplant |
 
 ## Aktueller Abnahmestand
@@ -33,7 +33,7 @@ Der aktuelle produktive Datenpfad im Projekt verarbeitet **konfigurierte Linux-A
 - Phasen 0–8 sind in `main` integriert.
 - Die zehn YAML-Detection-Regeln bleiben Bestandteil der bestehenden Detection Engine.
 - Phase 8 enthält acht feste Features in UTC-basierten 5-Minuten-Fenstern, getrennte Baselines pro Host und Qualitäts-Gates. Der Isolation Forest ist derzeit noch **nicht** in den neuen Poll-Dienst integriert.
-- Der Phase-9-Implementierungskandidat liegt in [PR #12](https://github.com/Tasseee/Sicherheitsystem/pull/12). Die dazugehörige Spezifikation wurde zuvor unabhängig von GRK-A und GRK-B freigegeben.
+- Phase 9 ist in [PR #12](https://github.com/Tasseee/Sicherheitsystem/pull/12) integriert; Merge-Commit auf `main`: `c535c0b1dc31f3c3c974328f6890bde782c68772`. Die Spezifikation wurde zuvor unabhängig von GRK-A und GRK-B freigegeben.
 - PR #12 ergänzt den echten Linux-Auth-Collector mit persistentem Byte-Cursor, Dateigenerationen, Rotation, Replay-Schutz, überlangen Zeilen mit persistentem Discard-Zustand und atomaren Ingestion-Transaktionen.
 - Der Poll-Dienst verarbeitet konfigurierte Quellen in stabiler Reihenfolge. Erst wenn alle Quellen erfolgreich abgearbeitet sind, verwendet er eine gemeinsame UTC-Evaluation-Time für YAML- und zeitliche Detectors.
 - Die beiden zeitlichen Phase-9-Fälle sind: mindestens fünf fehlgeschlagene Logins mit anschließendem Erfolg für denselben Host/Benutzer innerhalb von 300 Sekunden; sowie sudo-Aktivität mit anschließender Kontoanlage auf demselben Host innerhalb von 600 Sekunden. Severity für Fall B bleibt bewusst auf `low` begrenzt.
@@ -74,11 +74,10 @@ Vor Umsetzung werden pro Betriebssystem Berechtigungen, Datenschutz, Speicherbed
 
 ## Nächste Schritte
 
-1. PR #12 reviewen und nach grüner CI in `main` integrieren.
-2. Den Collector mit der echten lokalen Linux-Auth-Logdatei des Zielsystems testen; Leserechte, Logformat und Rotation des konkreten Systems prüfen.
-3. Den Poll-Dienst als optionalen lokalen Service (z. B. systemd auf Linux) paketieren und einen sicheren Status-/Stop-Prozess ergänzen.
-4. Danach die Isolation-Forest-Baseline kontrolliert in den Poll-Zyklus integrieren.
-5. Anschließend Phase 10 für zusätzliche Endpoint-Collector planen, beginnend mit einer klar ausgewählten Zielplattform.
+1. Den Collector mit der echten lokalen Linux-Auth-Logdatei des Zielsystems testen; Leserechte, Logformat und Rotation des konkreten Systems prüfen.
+2. Den Poll-Dienst als optionalen lokalen Service (z. B. systemd auf Linux) paketieren und einen sicheren Status-/Stop-Prozess ergänzen.
+3. Danach die Isolation-Forest-Baseline kontrolliert in den Poll-Zyklus integrieren.
+4. Anschließend Phase 10 für zusätzliche Endpoint-Collector planen, beginnend mit einer klar ausgewählten Zielplattform.
 
 ## Detector-Suppression – abgeschlossener Follow-up
 
