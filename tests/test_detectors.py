@@ -228,3 +228,106 @@ def test_separate_bruteforce_bursts_produce_two_findings():
     brute = [f for f in evaluate(events, _rules()) if f.rule_id == "ssh_bruteforce"]
     assert len(brute) == 2
     assert [f.event_count for f in brute] == [5, 5]
+
+
+def _findings_for(rule_id, events):
+    return [finding for finding in evaluate(events, _rules()) if finding.rule_id == rule_id]
+
+
+def test_builtin_ruleset_contains_ten_rules():
+    rules = _rules()
+    assert len(rules) == 10
+    assert len({rule["id"] for rule in rules}) == 10
+
+
+def test_password_spray_detects_many_users_from_one_source():
+    users = ["alice", "bob", "carol", "dave", "erin", "alice", "bob", "carol"]
+    events = [
+        make_event(i * 20, user=user, src_ip="203.0.113.10")
+        for i, user in enumerate(users)
+    ]
+    findings = _findings_for("password_spray_from_source", events)
+    assert len(findings) == 1
+    assert findings[0].event_count == 8
+    assert not _findings_for("single_failed_login", events)
+
+
+def test_password_spray_requires_five_distinct_users():
+    events = [
+        make_event(i * 10, user="alice" if i % 2 == 0 else "bob", src_ip="203.0.113.10")
+        for i in range(8)
+    ]
+    assert not _findings_for("password_spray_from_source", events)
+
+
+def test_repeated_failures_same_account_detects_slow_single_source_attempts():
+    events = [
+        make_event(i * 40, user="alice", src_ip="203.0.113.11")
+        for i in range(8)
+    ]
+    findings = _findings_for("repeated_failures_same_account", events)
+    assert len(findings) == 1
+    assert findings[0].event_count == 8
+    assert not _findings_for("single_failed_login", events)
+
+
+def test_single_account_creation_is_alerted():
+    event = make_event(0, action="user_added", user="backup", src_ip=None)
+    findings = _findings_for("user_account_created", [event])
+    assert len(findings) == 1
+    assert findings[0].severity == "medium"
+
+
+def test_account_creation_burst_aggregates_and_suppresses_single_alerts():
+    events = [
+        make_event(i * 60, action="user_added", user=f"newuser{i}", src_ip=None, host="host-a")
+        for i in range(3)
+    ]
+    batch = _findings_for("multiple_user_accounts_created", events)
+    assert len(batch) == 1
+    assert batch[0].event_count == 3
+    assert not _findings_for("user_account_created", events)
+
+
+def test_sudo_burst_detects_repeated_sudo_activity_by_one_user():
+    events = [
+        make_event(i * 30, action="sudo_command", user="alice", src_ip=None)
+        for i in range(5)
+    ]
+    findings = _findings_for("sudo_command_burst", events)
+    assert len(findings) == 1
+    assert findings[0].event_count == 5
+    assert findings[0].severity == "medium"
+
+
+def test_repeated_external_root_logins_are_aggregated():
+    events = [
+        make_event(i * 60, action="login_success", user="root", src_ip="9.9.9.9")
+        for i in range(3)
+    ]
+    repeated = _findings_for("repeated_external_root_logins", events)
+    assert len(repeated) == 1
+    assert repeated[0].event_count == 3
+    assert not _findings_for("root_login_external", events)
+
+
+def test_single_external_root_login_still_triggers_single_rule():
+    event = make_event(0, action="login_success", user="root", src_ip="9.9.9.9")
+    assert len(_findings_for("root_login_external", [event])) == 1
+    assert not _findings_for("repeated_external_root_logins", [event])
+
+
+def test_repeated_root_logins_from_private_source_do_not_trigger_external_rule():
+    events = [
+        make_event(i * 60, action="login_success", user="root", src_ip="192.168.1.10")
+        for i in range(3)
+    ]
+    assert not _findings_for("repeated_external_root_logins", events)
+
+
+def test_account_creation_burst_is_separated_by_host():
+    events = [
+        make_event(i * 10, action="user_added", user=f"user{i}", host=f"host-{i}")
+        for i in range(3)
+    ]
+    assert not _findings_for("multiple_user_accounts_created", events)
