@@ -55,3 +55,32 @@ Ergebnisformat:
 - Nicht nur zusammenfassen: Gegenbeispiele und Tests liefern.
 - Unklare Spezifikationsformulierungen als Befund melden statt stillschweigend eigene Annahmen einzusetzen.
 - Keine Implementierung beginnen.
+
+
+## Nachprüfung nach den ersten GRK-Befunden
+
+Die erste GRK-Runde endete für beide Reviews mit **freigabefähig mit Auflagen**. Die Projektleitung hat die Auflagen in Abschnitt 14 der PHASE9_SPEC_DRAFT.md dokumentationsseitig nachgeschärft. Beide Reviewer prüfen nun erneut exakt denselben neuen Branch-Head; die Projektleitung übermittelt beiden die identische SHA.
+
+### GRK-A – gezielte Nachprüfung
+
+1. Zeitintervalle sind überall rechts-exklusiv [start,end): Trigger-Horizon, Storage-Ladebereich und Fall-Lookbacks. Prüfe Start-/Endgrenzen und Konsistenz mit der bestehenden Detector-Engine.
+2. Same-Timestamp-Batches haben keine gegenseitige Evidenz; event_id ASC ist nur deterministische Iterationsreihenfolge.
+3. Ingestion-Batch, Quellzuordnung, Audit, Cursor und Discard-Zustand liegen in einer SQLite-Transaktion. Prüfe Crash vor Cursor-CAS und verlorene Commit-Bestätigung.
+4. Default-Rotationskandidaten sind konkret festgelegt und der aktive Pfad wird nie als alte Generation verwendet.
+5. max_events wird global, vollständig und in derselben Read-Snapshot-Sicht geprüft; kein stilles Abschneiden des erweiterten Lookback-Bereichs.
+6. Evidence-Links, Fingerprint, Zähler und Finding werden bei Late-Event-Updates in einer Transaktion ersetzt.
+7. Bestehende String-Timestamp-Abfragen und Indizes bleiben erhalten.
+8. Orchestrierung, gemeinsame Evaluation-Time über mehrere Quellen und Retention-Verhalten sind explizit festgelegt.
+
+### GRK-B – gezielte adversariale Nachprüfung
+
+1. Simuliere den Crash nach Event-Insert und vor Cursor-CAS sowie einen erfolgreichen Commit mit verlorener Bestätigung. Es darf kein partiell sichtbarer Batch und keine doppelte logische Quellposition entstehen.
+2. Prüfe Rename/Rotation mit neuer Datei unter altem Pfad, Default-Kandidaten, fehlendem Kandidaten und Checkpoint-Mismatch.
+3. Prüfe den Copytruncate-Grenzfall mit identischer Größe und Checkpoint als dokumentierte Nicht-Erkennung.
+4. Prüfe einen Trigger am unteren Horizon-Rand, dessen ältere Lookback-Evidenz nur bei vollständigem Laden sichtbar ist, bei Überschreitung von max_events.
+5. Injiziere einen Fehler nach dem Löschen alter finding_events-Links; der vollständige alte Zustand muss nach Rollback bestehen bleiben.
+6. Prüfe gleiche Zeitstempel, rechte Exklusivität, Zukunfts-Events und Mikrosekunden.
+7. Prüfe Wartungssequenzen in Fall B als bewusstes Low-Severity-False-Positive und die Grenzen von User-/Host-/NAT-Gruppierung.
+8. Prüfe den Performance-Benchmark gegen naive O(n × Kandidaten)-Materialisierung.
+
+Keine Implementierung, keine Commits und keine Änderungen an main. Ergebnis mit konkreten P0/P1/P2-Befunden und Testnachweisen.

@@ -514,3 +514,112 @@ Reihenfolge:
 5. Erst danach dürfen getrennte Implementierungs-PRs für Cursor/Storage, Correlator und Integration beginnen.
 
 Die früheren DS-A-/DS-B-Review-Dokumente bleiben als Historie erhalten. Für die abschließende Prüfung ist ausschließlich diese Fassung maßgeblich; ältere offene Formulierungen gelten als superseded, soweit sie diesem Vertrag widersprechen.
+
+
+## 14. Verbindlicher Nachtrag aus den unabhängigen GRK-Prüfungen
+
+**Normativer Status:** Dieser Abschnitt setzt widersprüchliche Zeit-, Transaktions-, Ressourcen- und Abnahmetestformulierungen in den vorherigen Abschnitten außer Kraft. Bei Konflikten gilt Abschnitt 14. Die erste GRK-Runde bewertete die Spezifikation übereinstimmend als freigabefähig mit Auflagen; dieser Nachtrag schließt die Auflagen dokumentationsseitig. Er ist selbst noch keine Implementierungsfreigabe.
+
+### 14.1 Einheitliche halboffene Zeitsemantik (GRK-A P1-01)
+
+Alle Zeitbereiche in Phase 9 sind links inklusiv und rechts exklusiv: [start, end). Das entspricht der bestehenden Zeitfenstersemantik der Detector-Engine.
+
+- Trigger-Bereich: [evaluation_time_utc - horizon, evaluation_time_utc).
+- Vollständiger Storage-Ladebereich einschließlich Evidenz-Lookback: [evaluation_time_utc - horizon - 600 Sekunden, evaluation_time_utc).
+- Fall-A-Evidenz: [trigger_time - 300 Sekunden, trigger_time).
+- Fall-B-Evidenz: [trigger_time - 600 Sekunden, trigger_time).
+
+Damit gehört ein Event exakt am unteren Horizon- bzw. Lookback-Rand zum Bereich. Ein Event exakt am rechten Rand gehört nicht dazu. Ein Trigger mit Timestamp exakt evaluation_time_utc wird in diesem Lauf noch nicht ausgewertet; bei einem späteren Evaluation-Zeitpunkt kann er berücksichtigt werden, sofern er dann innerhalb der Horizon liegt. Storage-API-Parameter start_epoch_us sind inklusiv und end_epoch_us exklusiv. Der Text in §§5.1, 6.1, 8.3, 9.1 und 9.2 ist entsprechend auszulegen.
+
+### 14.2 Same-Timestamp-Batches (GRK-A P1-02, GRK-B P2-1)
+
+Alle Events mit exakt gleichem normalisiertem timestamp_us bilden einen Batch. Trigger des Batches sehen nur Evidenz aus strikt früheren Zeitstempel-Batches. Kein Event darf Evidenz für ein anderes Event desselben Batches sein, unabhängig von action oder ID.
+
+Innerhalb des Batches wird event_id aufsteigend sortiert, ausschließlich um Iteration, Kandidatenerzeugung und Evidenzserialisierung reproduzierbar zu machen. Diese Sortierung ist keine zeitliche Reihenfolge und darf keine gegenseitige Evidenz freischalten. Alle Trigger eines Batches sehen exakt denselben vorherigen Evidenzzustand.
+
+### 14.3 Ingestion-Crash-Konsistenz und Replay (GRK-B P0-1)
+
+Ein Ingestion-Batch muss vollständig innerhalb einer SQLite-Transaktion auf derselben Datenbankverbindung liegen. Atomar eingeschlossen sind:
+- Event-Datensätze,
+- event_sources-Zuordnungen,
+- ingestion_audit-Einträge,
+- Generationscursor einschließlich byte_offset und cursor_version,
+- der vollständige persistente Discard-Zustand.
+
+Ein Prozessabbruch vor erfolgreichem COMMIT muss nach SQLite-Recovery den vollständigen alten Zustand ergeben. Wenn COMMIT erfolgreich war, müssen alle oben genannten Änderungen gemeinsam sichtbar sein. Ein teilweise sichtbarer Batch ist unzulässig.
+
+Nach Neustart ist ausschließlich der persistierte DB-Cursor maßgeblich; ein in-memory Offset ist nicht autoritativ. Geht die Commit-Bestätigung beim Aufrufer verloren, liest der nächste Lauf den bereits fortgeschriebenen Cursor. Wird dieselbe Quellposition erneut angeboten, wird bei identischem line_hash die vorhandene event_id wiederverwendet; ein abweichender Hash führt zum Rollback. Der Replay-Pfad darf niemals eine zweite logische Quellpositionszuordnung erzeugen.
+
+Verbindlicher Fault-Injection-Test: Abbruch nach Event-Insert, aber vor Cursor-CAS. Nach Datenbank-Recovery müssen entweder Event, Quellenlink, Audit, Cursor und Discard gemeinsam zurückgerollt oder gemeinsam committet sein. Der Neustart darf weder ein Event ohne Quellenlink noch einen Cursor ohne Event hinterlassen. Zusätzlich wird ein erfolgreicher Commit mit verlorener Aufruferbestätigung getestet.
+
+### 14.4 Rotations-Candidate-Discovery (GRK-B P1-1)
+
+Für einen konfigurierten aktiven Pfad wie /var/log/auth.log sind die Default-Rotationskandidaten ausschließlich die unkomprimierten Geschwisterpfade /var/log/auth.log.1 bis /var/log/auth.log.10 im selben Verzeichnis. Mehrere offene nummerierte Generationen werden in der Reihenfolge .10 bis .1 (alt nach neu) abgearbeitet.
+
+Komprimierte Dateien wie .gz oder .xz, datumsbasierte Namen und beliebige rekursive Directory-Scans sind keine Default-Kandidaten. Andere Rotationsschemata müssen vom Operator explizit und begrenzt konfiguriert werden. Der aktive Pfad selbst ist niemals Recovery-Kandidat einer draining-Generation.
+
+Auch bei konfigurierten Kandidaten ist Wiederaufnahme nur erlaubt, wenn Dateiidentität und Checkpoint übereinstimmen. Fehlt der Kandidat, ist die Identität mehrdeutig oder stimmt der Checkpoint nicht, wird die Generation als lost auditiert. Es wird niemals auf Verdacht eine Datei geöffnet.
+
+### 14.5 Copytruncate als explizite Verlustgrenze (GRK-B P1-2)
+
+Der bereits beschriebene Grenzfall bleibt bewusst ungelöst: Wenn Copytruncate dieselbe Dateiidentität, dieselbe beobachtete Dateigröße und denselben geprüften Checkpoint hinterlässt, kann der Cursor-Collector die Truncation nicht zuverlässig erkennen. Die Spezifikation behauptet keine vollständige Verlustfreiheit.
+
+Verbindlicher Negativtest: Truncation und Rewrite mit identischer Größe und identischem geprüften Checkpoint müssen als nicht zuverlässig unterscheidbarer Fall dokumentiert sein. Der Test darf keine nicht vorhandene Erkennung behaupten. Diese Grenze muss auch in der späteren Betriebsdokumentation sichtbar bleiben.
+
+### 14.6 max_events ohne stilles Abschneiden (GRK-A P2-01, GRK-B P1-3)
+
+Das Default-Limit von 100.000 Events gilt global pro vollständigem Korrelationslauf über alle Hosts und alle konfigurierten Quellen. Es gilt nicht separat pro Host oder source_id.
+
+Das Repository prüft die vollständige Anzahl der Events im angeforderten halboffenen Ladebereich innerhalb derselben konsistenten SQLite-Read-Snapshot-Sicht, die für den anschließenden SELECT verwendet wird:
+- Bei Anzahl kleiner oder gleich max_events werden alle Datensätze geladen.
+- Bei Anzahl größer als max_events wird vor der Korrelationsauswertung CapacityError zurückgegeben.
+- Es ist verboten, per LIMIT max_events stillschweigend nur die neuesten oder einen beliebigen Teil der Events zu laden.
+- Ein CapacityError wird als strukturierter correlation_capacity_error mit Zeitbereich, Anzahl und Limit protokolliert. Keine Finding-, Occurrence- oder Evidence-Teilaktualisierung dieses Laufs wird persistiert.
+
+Insbesondere muss ältere Evidenz aus dem zusätzlichen 600-Sekunden-Lookback vollständig geladen sein. Wird das globale Limit überschritten, darf weder die älteste Evidenz entfernt noch ein unvollständiges Finding ausgegeben werden.
+
+### 14.7 Atomare Late-Evidence-Ersetzung (GRK-B P1-5)
+
+Bei gleicher occurrence_key und verändertem evidence_fingerprint werden alle Änderungen gemeinsam in genau einer Correlation-Transaktion ausgeführt:
+1. alte finding_events-Links löschen,
+2. vollständige neue finding_events-Linkmenge einfügen,
+3. evidence_fingerprint und event_count aktualisieren,
+4. updated_at aktualisieren.
+
+Finding, Occurrence und Links werden gemeinsam zwischen BEGIN IMMEDIATE und COMMIT geschrieben. Ein Fehler nach dem DELETE, aber vor vollständigem INSERT, rollt alle Änderungen zurück. Nach Rollback müssen alter Fingerprint, alter Zähler und die vollständige alte Linkmenge bestehen bleiben. detected_at und first_detected_at werden bei Evidence-Updates nicht verändert.
+
+Verbindlicher Fault-Injection-Test: Fehler unmittelbar nach dem Löschen der alten Links; anschließend muss die alte vollständige Occurrence unverändert lesbar sein.
+
+### 14.8 Korrelation ist at-least-once (GRK-A P1-03)
+
+Die Ingestion-Transaktion und die Correlation-Transaktion bleiben getrennt. Korrelation ist bewusst at-least-once: nach einem Crash zwischen erfolgreichem Ingestion-COMMIT und Correlation-COMMIT wird derselbe gespeicherte Zeitbereich beim nächsten Poll-Zyklus erneut ausgewertet.
+
+Die deterministische Vollauswertung plus occurrence_key verhindert eine zweite logische Occurrence. Ein unveränderter evidence_fingerprint ist ein No-op; geänderte Evidenz aktualisiert dieselbe Occurrence. Ein Crash während der Correlation-Transaktion lässt nach SQLite-Recovery den vollständigen alten oder vollständigen neuen Zustand zurück, niemals eine teilweise Finding-/Evidence-Menge. Dies ist keine Exactly-once-Garantie für Telegram oder andere externe Zustellung.
+
+### 14.9 Migration, Orchestrierung, Multi-Source und Retention (GRK-A offene Entscheidungen)
+
+- Bestehendes String-Feld events.timestamp, vorhandene Indizes und bestehende Timestamp-Abfragen bleiben erhalten. Neue Phase-9-Korrelationsabfragen verwenden timestamp_us und dessen Index; die alte Abfrage-API wird nicht ersetzt.
+- Ein Poll-Zyklus ingestiert jede konfigurierte source_id in stabiler Reihenfolge. Erst wenn jede Quelle erfolgreich einen Batch committet oder „keine neuen vollständigen Zeilen“ gemeldet hat, wird eine gemeinsame evaluation_time_utc erfasst und ein Korrelationslauf gestartet. Bei einem nicht behebbaren Ingestion-Fehler wird die Korrelation dieses Zyklus ausgelassen; bereits committete Events bleiben erhalten und werden im nächsten erfolgreichen Zyklus erneut berücksichtigt.
+- Ein Korrelationslauf umfasst alle gespeicherten Events aller konfigurierten Quellen in einer konsistenten DB-Read-Snapshot-Sicht und verwendet eine gemeinsame evaluation_time_utc. source_id ist kein Gruppierungsschlüssel; Host-/User-Gruppierung bleibt maßgeblich.
+- Phase 9 führt keine automatische Retention oder Bereinigung für events, event_sources, log_source_generations, finding_occurrences und finding_events ein. Diese Daten bleiben im MVP erhalten. Retention, sichere Lösch-/Cascade-Regeln und Backup/Restore müssen vor längerem Dauerbetrieb separat festgelegt werden.
+- Events mit timestamp größer als evaluation_time_utc sind weder Trigger noch Evidenz dieses Laufs. Ein Event exakt evaluation_time_utc ist aufgrund der rechts-exklusiven Endgrenze ebenfalls ausgeschlossen und kann ab dem nächsten späteren Evaluation-Zeitpunkt berücksichtigt werden.
+
+### 14.10 Zusätzliche verbindliche Abnahmetests
+
+Neben der bisherigen Testliste sind mindestens erforderlich:
+1. Crash/Fault-Injection nach Event-Insert vor Cursor-CAS; nach Neustart nur vollständiger alter oder vollständiger neuer Zustand.
+2. Commit mit verlorener Aufruferbestätigung; DB-Cursor und Event werden nicht doppelt fortgeschrieben.
+3. Rename auth.log → auth.log.1, neue auth.log, Restart; Recovery nur über Identitäts- und Checkpoint-Match auf einem zulässigen Kandidaten.
+4. Fehlender Kandidat, falsche Identität und Checkpoint-Mismatch führen zu generation_lost, niemals zum Lesen der neuen aktiven Datei als alte Generation.
+5. Copytruncate mit identischer Dateiidentität, Größe und Checkpoint als explizit nicht zuverlässig erkennbarer Grenzfall.
+6. Horizon-Untergrenze und Fall-A-/Fall-B-Lookback-Untergrenzen sind inklusiv; rechte Grenzen sind exklusiv.
+7. Fünf login_failed und ein login_success mit identischem timestamp_us erzeugen kein Fall-A-Finding.
+8. Trigger am unteren Horizon-Rand benötigt Lookback-Evidenz außerhalb der Trigger-Horizon; bei max_events+1 muss CapacityError entstehen, statt Evidenz still abzuschneiden.
+9. Fehler nach DELETE alter finding_events-Links; Rollback stellt alte Linkmenge, Fingerprint und event_count vollständig wieder her.
+10. Gleiche Event-ID mit abweichendem Inhalt bricht ab; Zukunfts-Events und Events exakt evaluation_time_utc sind im aktuellen Lauf ausgeschlossen.
+11. Leere/whitespace-only Pflichtfelder werden ausgelassen; paralleler zweiter Worker verliert CAS und rollt vollständig zurück.
+12. Migration einer leeren und befüllten DB erhält Event-/Finding-Daten, bestehende String-Timestamp-Abfragen und alte Indizes; timestamp_us und Foreign Keys sind korrekt.
+13. Legitime Fall-B-Wartungssequenz darf ein Low-Severity-Finding auslösen. Dies ist erwartetes MVP-Verhalten und kein Fehltest; es darf keine Actor-/Kausalitätsbehauptung entstehen.
+14. Benchmark mit vielen Triggern und stark überlappenden Fenstern belegt, dass nicht pro Trigger erneut die gesamte Eventgruppe gescannt wird.
+15. Multi-Source-Lauf verwendet eine gemeinsame Evaluation-Time; Cross-Host-Korrelation bleibt ausgeschlossen.
+

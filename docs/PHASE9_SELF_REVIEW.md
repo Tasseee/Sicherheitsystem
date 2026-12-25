@@ -57,3 +57,14 @@ Die neue Spezifikation ist intern konsistent genug für ein unabhängiges GRK-Ab
 GRK-A und GRK-B müssen dieselbe Version prüfen. Erwartet werden konkrete P0/P1/P2-Befunde, jeweils mit verletztem Abschnitt, realistischem Gegenbeispiel und notwendiger Spezifikations- oder Teständerung. Ein pauschales „sieht gut aus“ reicht nicht; beide Reviewer sollen ausdrücklich bestätigen, wenn keine P0/P1-Befunde verbleiben.
 
 Es wurden keine Produktivmodule, Tests, Roadmap-Status oder main geändert.
+
+
+## 6. Ergebnis der unabhängigen GRK-Prüfungen
+
+Zwei unabhängige Abschlussprüfungen zum Commit 9ad1aa5a7ae36772fc359355e63bcdc9db8ba856 kamen übereinstimmend zu **freigabefähig mit Auflagen**. Dieses Ergebnis ist keine Implementierungsfreigabe. Die Befunde und Entscheidungen stehen in docs/PHASE9_GRK_REVIEW_SYNTHESIS.md.
+
+Die dokumentarischen Nachschärfungen werden im folgenden Commit festgehalten: rechts-exklusive Zeitintervalle, deterministische Same-Timestamp-Batches ohne gegenseitige Evidenz, at-least-once-Korrelation, atomare Ingestion inklusive Cursor/Audit/Discard, begrenzte Rotationskandidaten, fail-closed max_events über den vollständigen Lookback, atomare Evidenzersetzung mit Rollback-Test sowie Erhalt der alten Timestamp-API.
+
+Die Prüfung identifizierte außerdem bewusst akzeptierte Grenzen: Copytruncate kann bei identischer Dateiidentität, Größe und Checkpoint unentdeckbar sein; Fall B kann legitime Administration als Finding mit Severity low erfassen; Telegram-Zustellung bleibt ohne Outbox nicht Exactly-once.
+
+**Noch offen:** GRK-A und GRK-B müssen den aktualisierten gemeinsamen Commit erneut prüfen. Erst wenn beide bestätigen, dass keine offenen P0/P1-Befunde verbleiben, entscheidet die Projektleitung über eine Implementierungsfreigabe. Es wurden keine Produktivmodule, Tests, Roadmap-Status oder main geändert.
