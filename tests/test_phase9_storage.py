@@ -301,7 +301,7 @@ def test_copytruncate_checkpoint_mismatch_starts_new_generation(tmp_db, tmp_path
     initial = collect_since_cursor("auth-main", str(path))
     old_generation_id = initial["active_generation_id"]
 
-    replacement = _line(message="Failed password for admin from 203.0.113.5 port 22 ssh2")
+    replacement = _line(message="Failed password for root from 203.0.113.5 port 22 ssh2")
     assert len(replacement) == len(_line())
     path.write_bytes(replacement)
 
