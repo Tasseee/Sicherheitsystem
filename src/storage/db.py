@@ -11,36 +11,48 @@ from typing import Iterator
 from uuid import uuid4
 
 from normalizer.schema import Event, Finding
-from .models import SCHEMA_STATEMENTS
+from .models import PHASE9_SCHEMA_STATEMENTS, SCHEMA_STATEMENTS
 
 logger = logging.getLogger(__name__)
 DB_PATH = "data/soc.db"
 DEFAULT_TIMEOUT_SECONDS = 15
 MAX_QUERY_LIMIT = 10_000
+SCHEMA_VERSION = 1
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 @contextmanager
 def _get_conn() -> Iterator[sqlite3.Connection]:
-    """Öffnet eine Verbindung und schließt sie in jedem Fall wieder."""
+    """Öffnet eine Verbindung mit aktivierten Foreign Keys."""
     db_path = Path(DB_PATH)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(str(db_path), timeout=DEFAULT_TIMEOUT_SECONDS)
     connection.row_factory = sqlite3.Row
     connection.execute(f"PRAGMA busy_timeout = {DEFAULT_TIMEOUT_SECONDS * 1000}")
+    connection.execute("PRAGMA foreign_keys = ON")
     try:
         yield connection
     finally:
         connection.close()
 
 
-def _utc_iso(value: str, field_name: str) -> str:
+def _parse_aware(value: str, field_name: str) -> datetime:
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except (AttributeError, ValueError) as exc:
         raise ValueError(f"{field_name} muss ein ISO-8601-Zeitstempel sein") from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError(f"{field_name} benötigt einen Zeitzonenoffset")
-    return parsed.astimezone(timezone.utc).isoformat()
+    return parsed.astimezone(timezone.utc)
+
+
+def _utc_iso(value: str, field_name: str) -> str:
+    return _parse_aware(value, field_name).isoformat()
+
+
+def _timestamp_us(value: str, field_name: str = "timestamp") -> int:
+    delta = _parse_aware(value, field_name) - _EPOCH
+    return ((delta.days * 86_400 + delta.seconds) * 1_000_000) + delta.microseconds
 
 
 def _validate_limit(limit: int) -> int:
@@ -49,13 +61,47 @@ def _validate_limit(limit: int) -> int:
     return limit
 
 
+def _migrate_v0_to_v1(connection: sqlite3.Connection) -> None:
+    """Additive Phase-9-Migration; caller owns an IMMEDIATE transaction."""
+    columns = {
+        row["name"] for row in connection.execute("PRAGMA table_info(events)").fetchall()
+    }
+    if "timestamp_us" not in columns:
+        connection.execute("ALTER TABLE events ADD COLUMN timestamp_us INTEGER")
+
+    rows = connection.execute("SELECT id, timestamp FROM events").fetchall()
+    for row in rows:
+        value = _timestamp_us(row["timestamp"], "events.timestamp")
+        connection.execute(
+            "UPDATE events SET timestamp_us = ? WHERE id = ?",
+            (value, row["id"]),
+        )
+
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_events_timestamp_us ON events(timestamp_us, id)"
+    )
+    for statement in PHASE9_SCHEMA_STATEMENTS:
+        connection.execute(statement)
+    connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
 def init_db() -> None:
-    """Erstellt die Tabellen und aktiviert WAL für parallele Leser."""
+    """Erstellt Legacy-Tabellen und führt Schema-Version 0→1 atomar aus."""
     with _get_conn() as connection:
         connection.execute("PRAGMA journal_mode=WAL")
         with connection:
             for statement in SCHEMA_STATEMENTS:
                 connection.execute(statement)
+
+        version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+        if version > SCHEMA_VERSION:
+            raise RuntimeError(
+                f"Datenbank-Schema {version} ist neuer als unterstützte Version {SCHEMA_VERSION}"
+            )
+        if version == 0:
+            with connection:
+                connection.execute("BEGIN IMMEDIATE")
+                _migrate_v0_to_v1(connection)
 
 
 def insert_event(event_dict: dict | Event) -> None:
@@ -66,14 +112,15 @@ def insert_event(event_dict: dict | Event) -> None:
     event = Event.from_dict(data)
     event.validate()
     timestamp = _utc_iso(event.timestamp, "timestamp")
+    timestamp_us = _timestamp_us(timestamp)
     with _get_conn() as connection:
         with connection:
             connection.execute(
-                "INSERT INTO events (id, timestamp, source, host, user, src_ip, action, raw) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO events (id, timestamp, source, host, user, src_ip, action, raw, timestamp_us) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     event.id, timestamp, event.source, event.host, event.user,
-                    event.src_ip, event.action, event.raw,
+                    event.src_ip, event.action, event.raw, timestamp_us,
                 ),
             )
 
@@ -97,7 +144,7 @@ def insert_finding(finding_dict: dict | Finding) -> None:
 
 
 def get_recent_events(limit: int = 50) -> list[dict]:
-    """Gibt die neuesten Events zurück (neueste zuerst)."""
+    """Gibt die neuesten Events zurück; der öffentliche Event-Contract bleibt unverändert."""
     limit = _validate_limit(limit)
     with _get_conn() as connection:
         rows = connection.execute(
