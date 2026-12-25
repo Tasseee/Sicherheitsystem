@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 DB_PATH = "data/soc.db"
 DEFAULT_TIMEOUT_SECONDS = 15
 MAX_QUERY_LIMIT = 10_000
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
@@ -89,7 +89,32 @@ def _migrate_v1_to_v2(connection: sqlite3.Connection) -> None:
     """Additive Windows Event Log cursor migration; caller owns an IMMEDIATE transaction."""
     for statement in WINDOWS_EVENTLOG_SCHEMA_STATEMENTS:
         connection.execute(statement)
-    connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    connection.execute("PRAGMA user_version = 2")
+
+
+def _migrate_v2_to_v3(connection: sqlite3.Connection) -> None:
+    """Expand allowed Windows Event Log channels while preserving existing cursors.
+
+    The old CHECK constraint cannot be altered in place in SQLite. Rebuild the
+    small cursor table inside the caller-owned IMMEDIATE transaction.
+    """
+    connection.execute(
+        "ALTER TABLE windows_eventlog_sources "
+        "RENAME TO windows_eventlog_sources_v2"
+    )
+    connection.execute(WINDOWS_EVENTLOG_SCHEMA_STATEMENTS[0])
+    connection.execute(
+        """INSERT INTO windows_eventlog_sources
+           (source_id, channel, generation_id, last_record_id, cursor_version,
+            initialized, created_at, updated_at)
+           SELECT source_id, channel, generation_id, last_record_id, cursor_version,
+                  initialized, created_at, updated_at
+           FROM windows_eventlog_sources_v2"""
+    )
+    connection.execute("DROP TABLE windows_eventlog_sources_v2")
+    # The old index name remains occupied until the renamed table is dropped.
+    connection.execute(WINDOWS_EVENTLOG_SCHEMA_STATEMENTS[1])
+    connection.execute("PRAGMA user_version = 3")
 
 
 def init_db() -> None:
@@ -114,6 +139,11 @@ def init_db() -> None:
             with connection:
                 connection.execute("BEGIN IMMEDIATE")
                 _migrate_v1_to_v2(connection)
+            version = 2
+        if version == 2:
+            with connection:
+                connection.execute("BEGIN IMMEDIATE")
+                _migrate_v2_to_v3(connection)
 
 
 def insert_event(event_dict: dict | Event) -> None:

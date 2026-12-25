@@ -114,7 +114,11 @@ PHASE9_SCHEMA_STATEMENTS = (
 WINDOWS_EVENTLOG_SCHEMA_STATEMENTS = (
     """CREATE TABLE IF NOT EXISTS windows_eventlog_sources (
         source_id TEXT PRIMARY KEY,
-        channel TEXT NOT NULL CHECK (channel IN ('Security', 'System')),
+        channel TEXT NOT NULL CHECK (channel IN (
+            'Security', 'System',
+            'Microsoft-Windows-PowerShell/Operational',
+            'PowerShellCore/Operational'
+        )),
         generation_id TEXT NOT NULL,
         last_record_id INTEGER NOT NULL DEFAULT 0 CHECK (last_record_id >= 0),
         cursor_version INTEGER NOT NULL DEFAULT 0 CHECK (cursor_version >= 0),
