@@ -13,6 +13,30 @@ pip install -r requirements.txt
 pytest -v
 ~~~
 
+### Windows: erster lokaler Test
+
+In einem PowerShell-Fenster im Repository-Ordner:
+
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\setup_windows.ps1
+.\\.venv\\Scripts\\python.exe scripts\\check_windows_setup.py --config config\\windows-sources.yaml
+.\\.venv\\Scripts\\python.exe scripts\\run_windows_collector.py --config config\\windows-sources.yaml --once
+~~~
+
+Wenn der einmalige Lauf `ok: true` meldet, den Collector in einem Fenster dauerhaft starten:
+
+~~~powershell
+.\\.venv\\Scripts\\python.exe scripts\\run_windows_collector.py --config config\\windows-sources.yaml
+~~~
+
+In einem zweiten Fenster das Dashboard starten:
+
+~~~powershell
+.\\.venv\\Scripts\\python.exe -m streamlit run dashboard/app.py
+~~~
+
+Öffne die lokale Streamlit-Adresse, die das Terminal ausgibt. Security-Protokoll-Löschungen (Event 1102) erscheinen als High-, System-Protokoll-Löschungen (Event 104) als Medium-Severity-Hinweis. Diese Ereignisse nicht künstlich durch Leeren der Windows-Protokolle erzeugen; prüfe die Parser-/Detector-Tests in CI. Die optionale Netzwerk- und PowerShell-Protokollierung bleibt standardmäßig deaktiviert.
+
 ### Echte Logquelle einrichten (Linux)
 
 1. Konfiguration kopieren und Pfad anpassen:
@@ -53,7 +77,7 @@ Dokumentation: docs/SETUP.md, docs/ARCHITECTURE.md, docs/CONTRACTS.md, docs/ROAD
 
 ## Eingebaute Detection-Regeln
 
-Die aktuelle YAML-Regeldatei enthält zehn Linux- und sechs Windows-Regeln:
+Die aktuelle YAML-Regeldatei enthält zehn Linux- und acht Windows-Regeln:
 
 | Regel | Erkennung | Standardfenster / Schwelle |
 |---|---|---|
@@ -70,6 +94,8 @@ Die aktuelle YAML-Regeldatei enthält zehn Linux- und sechs Windows-Regeln:
 | windows_service_installed | Neuer Windows-Dienst registriert | jedes Event |
 | windows_powershell_script_block_burst | Hohe Rate von PowerShell-Script-Block-Fragmenten | 30 in 60 Sekunden |
 | windows_blocked_connection_burst | Häufung blockierter Netzwerkverbindungen auf einem Host (Low Severity) | 30 in 60 Sekunden |
+| windows_security_log_cleared | Security-Protokoll geleert | jedes Event (High) |
+| windows_system_log_cleared | System-Protokoll geleert | jedes Event (Medium) |
 
 Die Schwellen sind konfigurierbare Startwerte für ein Heimnetz und keine universellen Grenzwerte. Die Erkennung nutzt nur Felder, die im aktuellen Event-Vertrag vorhanden sind; sie interpretiert beispielsweise noch keine einzelnen sudo-Befehle. Die Regeln ersetzen keine vollständige Endpoint-Erkennung.
 
