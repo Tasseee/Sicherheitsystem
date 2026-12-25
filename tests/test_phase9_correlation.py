@@ -8,11 +8,15 @@ import pytest
 from detectors.correlation import (
     CorrelationCapacityError,
     EventIdentityConflict,
+    FindingCandidate,
     RULE_LOGIN_SEQUENCE,
     RULE_SUDO_ACCOUNT_SEQUENCE,
     correlate_events,
 )
-from normalizer.schema import Event
+import detectors.engine as engine_module
+from detectors.engine import RuleEvaluationCapacityError, evaluate_candidates
+from normalizer.schema import Event, Finding
+import storage.correlation as storage_correlation
 from storage import db
 from storage.correlation import (
     CorrelationPersistenceError,
@@ -383,3 +387,83 @@ def test_phase9_keeps_public_event_and_finding_contracts_unchanged(tmp_db):
     assert set(public_finding) == {
         "rule_id", "detected_at", "severity", "description", "event_count"
     }
+
+
+def test_yaml_rule_candidates_fail_closed_at_global_candidate_limit(tmp_db, monkeypatch):
+    monkeypatch.setattr(engine_module, "MAX_RULE_FINDING_CANDIDATES", 2)
+    events = [
+        make_event("unknown", EVAL - timedelta(seconds=index), host=f"host-{index}")
+        for index in range(3)
+    ]
+    rule = {
+        "id": "test_unknown_event",
+        "description": "Testregel für harte Kandidatengrenze",
+        "severity": "low",
+        "match": {"action": "unknown"},
+        "threshold": 1,
+        "window_seconds": 60,
+        "group_by": "id",
+    }
+    with pytest.raises(RuleEvaluationCapacityError):
+        evaluate_candidates(events, [rule], evaluation_time_utc=EVAL)
+
+
+def test_persistent_candidate_limit_fails_before_any_database_write(tmp_db, monkeypatch):
+    monkeypatch.setattr(storage_correlation, "MAX_FINDING_CANDIDATES", 2)
+    candidates = []
+    for index in range(3):
+        event_id = str(uuid4())
+        evidence_ids = (event_id,)
+        fingerprint = storage_correlation.hashlib.sha256(
+            storage_correlation.json.dumps(
+                evidence_ids, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8")
+        ).hexdigest()
+        occurrence_key = storage_correlation.hashlib.sha256(
+            f"occurrence-{index}".encode("utf-8")
+        ).hexdigest()
+        candidates.append(FindingCandidate(
+            finding=Finding(
+                rule_id="test_rule",
+                detected_at=EVAL.isoformat(),
+                severity="low",
+                description="Capacity-boundary test",
+                event_count=1,
+            ),
+            occurrence_key=occurrence_key,
+            evidence_event_ids=evidence_ids,
+            evidence_fingerprint=fingerprint,
+            trigger_event_id=event_id,
+        ))
+
+    with pytest.raises(CorrelationStorageCapacityError):
+        persist_finding_candidates(candidates)
+    assert db.get_recent_findings(10) == []
+
+
+def test_per_candidate_evidence_link_limit_is_enforced(tmp_db, monkeypatch):
+    monkeypatch.setattr(storage_correlation, "MAX_EVIDENCE_PER_CANDIDATE", 2)
+    evidence_ids = tuple(sorted(str(uuid4()) for _ in range(3)))
+    fingerprint = storage_correlation.hashlib.sha256(
+        storage_correlation.json.dumps(
+            evidence_ids, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    candidate = FindingCandidate(
+        finding=Finding(
+            rule_id="test_rule",
+            detected_at=EVAL.isoformat(),
+            severity="low",
+            description="Per-candidate evidence capacity test",
+            event_count=3,
+        ),
+        occurrence_key=storage_correlation.hashlib.sha256(b"test-overflow").hexdigest(),
+        evidence_event_ids=evidence_ids,
+        evidence_fingerprint=fingerprint,
+        trigger_event_id=evidence_ids[0],
+    )
+    with pytest.raises(CorrelationStorageCapacityError):
+        persist_finding_candidates([candidate])
+    assert db.get_recent_findings(10) == []
