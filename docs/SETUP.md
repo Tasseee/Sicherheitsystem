@@ -142,7 +142,7 @@ Der Windows-Collector liest die lokalen Kanäle Security und System mit dem Wind
 Im Repository-Ordner:
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\setup_windows.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_windows.ps1
 ~~~
 
 Das Skript erstellt bei Bedarf eine lokale virtuelle Python-Umgebung, installiert `requirements.txt` und kopiert die Beispielkonfiguration. Es ändert keine Windows-Audit-Richtlinien und aktiviert keine optionale Telemetrie. Es benötigt Netzwerkzugriff für pip.
@@ -150,7 +150,7 @@ Das Skript erstellt bei Bedarf eine lokale virtuelle Python-Umgebung, installier
 Danach die lokale Konfiguration prüfen:
 
 ~~~powershell
-.\\.venv\\Scripts\\python.exe scripts\\check_windows_setup.py --config config\\windows-sources.yaml
+.\.venv\Scripts\python.exe scripts\check_windows_setup.py --config config\windows-sources.yaml
 ~~~
 
 Der Vorab-Check liest höchstens einen aktuellen Datensatz je konfiguriertem Kanal, speichert diese Prüfdaten nicht und zeigt keine Event-Inhalte an. Bei fehlendem Lesezugriff zuerst die Berechtigung für genau diesen Kanal klären; den gesamten Collector nicht pauschal als Administrator starten.
@@ -159,26 +159,26 @@ Falls du die Einrichtung manuell durchführen möchtest:
 
 ~~~powershell
 python -m venv .venv
-.\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item config/windows-sources.example.yaml config/windows-sources.yaml
 ~~~
 
 Ein einzelner Testlauf:
 
 ~~~powershell
-.\\.venv\\Scripts\\python.exe scripts/run_windows_collector.py --config config/windows-sources.yaml --once
+.\.venv\Scripts\python.exe scripts/run_windows_collector.py --config config/windows-sources.yaml --once
 ~~~
 
 Dauerbetrieb (in einem eigenen PowerShell-Fenster):
 
 ~~~powershell
-.\\.venv\\Scripts\\python.exe scripts/run_windows_collector.py --config config/windows-sources.yaml
+.\.venv\Scripts\python.exe scripts/run_windows_collector.py --config config/windows-sources.yaml
 ~~~
 
 Danach das Dashboard separat in einem zweiten PowerShell-Fenster starten:
 
 ~~~powershell
-.\\.venv\\Scripts\\python.exe -m streamlit run dashboard/app.py
+.\.venv\Scripts\python.exe -m streamlit run dashboard/app.py
 ~~~
 
 Der Collector nutzt einen persistenten Record-ID-Cursor pro Kanal. Beim ersten Start werden höchstens die neuesten konfigurierten `max_batch_records` gelesen; ältere Historie wird nicht vollständig nachgeladen. Später werden nur neuere Record IDs abgefragt. Wenn die erste noch verfügbare Record ID eine Lücke zum gespeicherten Cursor zeigt, wird eine Aufbewahrungslücke protokolliert. Ein beobachteter Rücksprung der Record ID startet eine neue Generation. Ein Log-Clear, bei dem sich die Record-ID nicht erkennbar zurücksetzt, kann mit dieser Cursor-Methode allein nicht in jedem Fall erkannt werden.

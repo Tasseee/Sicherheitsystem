@@ -18,21 +18,21 @@ pytest -v
 In einem PowerShell-Fenster im Repository-Ordner:
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\setup_windows.ps1
-.\\.venv\\Scripts\\python.exe scripts\\check_windows_setup.py --config config\\windows-sources.yaml
-.\\.venv\\Scripts\\python.exe scripts\\run_windows_collector.py --config config\\windows-sources.yaml --once
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_windows.ps1
+.\.venv\Scripts\python.exe scripts\check_windows_setup.py --config config\windows-sources.yaml
+.\.venv\Scripts\python.exe scripts\run_windows_collector.py --config config\windows-sources.yaml --once
 ~~~
 
 Wenn der einmalige Lauf `ok: true` meldet, den Collector in einem Fenster dauerhaft starten:
 
 ~~~powershell
-.\\.venv\\Scripts\\python.exe scripts\\run_windows_collector.py --config config\\windows-sources.yaml
+.\.venv\Scripts\python.exe scripts\run_windows_collector.py --config config\windows-sources.yaml
 ~~~
 
 In einem zweiten Fenster das Dashboard starten:
 
 ~~~powershell
-.\\.venv\\Scripts\\python.exe -m streamlit run dashboard/app.py
+.\.venv\Scripts\python.exe -m streamlit run dashboard/app.py
 ~~~
 
 Öffne die lokale Streamlit-Adresse, die das Terminal ausgibt. Security-Protokoll-Löschungen (Event 1102) erscheinen als High-, System-Protokoll-Löschungen (Event 104) als Medium-Severity-Hinweis. Diese Ereignisse nicht künstlich durch Leeren der Windows-Protokolle erzeugen; prüfe die Parser-/Detector-Tests in CI. Die optionale Netzwerk- und PowerShell-Protokollierung bleibt standardmäßig deaktiviert.
